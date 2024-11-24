@@ -74,6 +74,35 @@ ret
 
 #endif
 
+// Put constant data in a read-only data section rather than in .text,
+// so that the code works with execute-only (xonly) text.
+.macro const name, align=4
+#if defined(__APPLE__)
+    .const_data
+#elif defined(_WIN32)
+    .section .rdata
+#else
+    .section .rodata
+#endif
+    .align \align
+\name:
+.endm
+
+.macro endconst
+    .text
+.endm
+
+// Load the address of a symbol into a register.
+.macro movrel rd, val
+#if defined(__APPLE__)
+    adrp \rd, \val@PAGE
+    add  \rd, \rd, \val@PAGEOFF
+#else
+    adrp \rd, \val
+    add  \rd, \rd, :lo12:\val
+#endif
+.endm
+
 .macro SIGN_EXTENSION arg0, arg1
   sxtw \arg0, \arg1
 .endm
