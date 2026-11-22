@@ -361,6 +361,11 @@ void CWelsDecoder::CloseDecoderThreads() {
     CLOSE_EVENT (&m_sReleaseBufferEvent);
     CLOSE_SEMAPHORE (&m_sIsBusy);
   }
+  m_DecCtxActiveCount = 0;
+  m_pLastDecThrCtx = NULL;
+  for (int32_t i = 0; i < WELS_DEC_MAX_NUM_CPU; ++i) {
+    m_pDecThrCtxActive[i] = NULL;
+  }
 }
 
 void CWelsDecoder::UninitDecoderCtx (PWelsDecoderContext& pCtx) {
