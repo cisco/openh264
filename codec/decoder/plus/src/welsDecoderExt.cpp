@@ -305,10 +305,7 @@ void CWelsDecoder::UninitDecoder (void) {
 }
 
 void CWelsDecoder::OpenDecoderThreads() {
-  if (m_bDecThreadsOpen) {
-    return;
-  }
-  if (m_iThreadCount >= 1) {
+  if (m_iThreadCount >= 1 && !m_bDecThreadsOpen) {
     m_bDecThreadsOpen = true;
     m_uiDecodeTimeStamp = 0;
     CREATE_SEMAPHORE (&m_sIsBusy, m_iThreadCount, m_iThreadCount, NULL);
@@ -339,11 +336,8 @@ void CWelsDecoder::OpenDecoderThreads() {
   }
 }
 void CWelsDecoder::CloseDecoderThreads() {
-  if (!m_bDecThreadsOpen) {
-    return;
-  }
-  m_bDecThreadsOpen = false;
-  if (m_iThreadCount >= 1) {
+  if (m_bDecThreadsOpen) {
+    m_bDecThreadsOpen = false;
     SET_EVENT (&m_sReleaseBufferEvent);
     for (int32_t i = 0; i < m_iThreadCount; i++) { //waiting the completion begun slices
       WAIT_SEMAPHORE (&m_pDecThrCtx[i].sThreadInfo.sIsIdle, WELS_DEC_THREAD_WAIT_INFINITE);
@@ -360,11 +354,11 @@ void CWelsDecoder::CloseDecoderThreads() {
     CLOSE_EVENT (&m_sBufferingEvent);
     CLOSE_EVENT (&m_sReleaseBufferEvent);
     CLOSE_SEMAPHORE (&m_sIsBusy);
-  }
-  m_DecCtxActiveCount = 0;
-  m_pLastDecThrCtx = NULL;
-  for (int32_t i = 0; i < WELS_DEC_MAX_NUM_CPU; ++i) {
-    m_pDecThrCtxActive[i] = NULL;
+    m_DecCtxActiveCount = 0;
+    m_pLastDecThrCtx = NULL;
+    for (int32_t i = 0; i < WELS_DEC_MAX_NUM_CPU; ++i) {
+      m_pDecThrCtxActive[i] = NULL;
+    }
   }
 }
 
@@ -399,6 +393,7 @@ int32_t CWelsDecoder::InitDecoder (const SDecodingParam* pParam) {
   WelsLog (&m_pWelsTrace->m_sLogCtx, WELS_LOG_INFO,
            "CWelsDecoder::init_decoder(), openh264 codec version = %s, ParseOnly = %d",
            VERSION_NUMBER, (int32_t)pParam->bParseOnly);
+  CloseDecoderThreads();
   if (m_iThreadCount >= 1 && pParam->bParseOnly) {
     m_iThreadCount = 0;
   }

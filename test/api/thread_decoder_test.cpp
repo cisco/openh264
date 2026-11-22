@@ -604,6 +604,50 @@ TEST_F (ThreadDecoderTeardownTest, InitializeWithAnotherThreadCountDecodes) {
   WelsDestroyDecoder (decoder);
 }
 
+TEST_F (ThreadDecoderTeardownTest, InitializeAgainWithoutUninitializeDecodes) {
+  std::ifstream file ("res/BA_MW_D.264", std::ios::in | std::ios::binary);
+  ASSERT_TRUE (file.is_open());
+  std::vector<uint8_t> bitstream ((std::istreambuf_iterator<char> (file)), std::istreambuf_iterator<char> ());
+  ASSERT_FALSE (bitstream.empty());
+  const int32_t fileSize = static_cast<int32_t> (bitstream.size());
+
+  ISVCDecoder* decoder = NULL;
+  ASSERT_EQ (0, WelsCreateDecoder (&decoder));
+  ASSERT_TRUE (decoder != NULL);
+  int threadCount = 3;
+  decoder->SetOption (DECODER_OPTION_NUM_OF_THREADS, &threadCount);
+
+  SDecodingParam decodingParam;
+  std::memset (&decodingParam, 0, sizeof (SDecodingParam));
+  decodingParam.uiTargetDqLayer = UCHAR_MAX;
+  decodingParam.eEcActiveIdc = ERROR_CON_SLICE_COPY;
+  decodingParam.sVideoProperty.eVideoBsType = VIDEO_BITSTREAM_DEFAULT;
+
+  uint8_t* dst[3] = {NULL, NULL, NULL};
+  SBufferInfo info;
+  for (int round = 0; round < 2; ++round) {
+    ASSERT_EQ (0, decoder->Initialize (&decodingParam));
+
+    int frames = 0;
+    unsigned long long timeStamp = 0;
+    for (int32_t pos = 0; pos < fileSize;) {
+      const int32_t len = NalUnitLengthAt (bitstream.data(), fileSize, pos);
+      ASSERT_GT (len, 0);
+      std::memset (&info, 0, sizeof (info));
+      info.uiInBsTimeStamp = ++timeStamp;
+      decoder->DecodeFrameNoDelay (bitstream.data() + pos, len, dst, &info);
+      if (info.iBufferStatus == 1) {
+        ++frames;
+      }
+      pos += len;
+    }
+    EXPECT_GT (frames, 0) << "round " << round;
+  }
+
+  decoder->Uninitialize();
+  WelsDestroyDecoder (decoder);
+}
+
 class ThreadDecoderCapabilityTest : public ::testing::Test {
  public:
   virtual void SetUp() {}
