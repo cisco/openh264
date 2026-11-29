@@ -283,16 +283,26 @@ _hash_assign_loop_x4_rem:
 _hash_assign_end:
 WELS_ASM_AARCH64_FUNC_END
 
-.align 4
-mv_x_inc_x4: .short 0x10, 0x10, 0x10, 0x10, 0x00, 0x00, 0x00, 0x00
-mv_y_inc_x4: .short 0x04, 0x04, 0x04, 0x04, 0x00, 0x00, 0x00, 0x00
-mx_x_offset_x4: .short 0x00, 0x04, 0x08, 0x0c, 0x00, 0x00, 0x00, 0x00
+const mv_x_inc_x4
+    .short 0x10, 0x10, 0x10, 0x10, 0x00, 0x00, 0x00, 0x00
+endconst
+
+const mv_y_inc_x4
+    .short 0x04, 0x04, 0x04, 0x04, 0x00, 0x00, 0x00, 0x00
+endconst
+
+const mx_x_offset_x4
+    .short 0x00, 0x04, 0x08, 0x0c, 0x00, 0x00, 0x00, 0x00
+endconst
 
 WELS_ASM_AARCH64_FUNC_BEGIN FillQpelLocationByFeatureValue_AArch64_neon
 // void  (uint16_t* pFeatureOfBlock, const int32_t kiWidth, const int32_t kiHeight, uint16_t** pFeatureValuePointerList)
-    ldr q7, mv_x_inc_x4
-    ldr q6, mv_y_inc_x4
-    ldr q5, mx_x_offset_x4
+    movrel x4, mv_x_inc_x4
+    ldr q7, [x4]
+    movrel x4, mv_y_inc_x4
+    ldr q6, [x4]
+    movrel x4, mx_x_offset_x4
+    ldr q5, [x4]
     SIGN_EXTENSION x1,w1
     SIGN_EXTENSION x2,w2
     eor v4.16b, v4.16b, v4.16b
