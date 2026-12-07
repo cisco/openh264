@@ -74,10 +74,14 @@ class CWelsThread {
   }
 
   bool GetRunning() const {
+    CWelsAutoLock  cLock (m_cLockStatus);
+
     return m_bRunning;
   }
 
   bool GetEndFlag() const {
+    CWelsAutoLock  cLock (m_cLockStatus);
+
     return m_bEndFlag;
   }
 
@@ -88,7 +92,7 @@ class CWelsThread {
  private:
   WELS_THREAD_HANDLE  m_hThread;
   WELS_EVENT          m_hEvent;
-  CWelsLock           m_cLockStatus;
+  mutable CWelsLock   m_cLockStatus;
   bool                m_bRunning;
   bool                m_bEndFlag;
   int                 m_iConVar;
