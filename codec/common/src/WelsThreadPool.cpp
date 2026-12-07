@@ -348,10 +348,12 @@ int32_t  CWelsThreadPool::GetBusyThreadNum() {
 }
 
 int32_t  CWelsThreadPool::GetIdleThreadNum() {
+  CWelsAutoLock cLock (m_cLockIdleTasks);
   return (m_cIdleThreads?m_cIdleThreads->size():0);
 }
 
 int32_t  CWelsThreadPool::GetWaitedTaskNum() {
+  CWelsAutoLock cLock (m_cLockWaitedTasks);
   return (m_cWaitedTasks?m_cWaitedTasks->size():0);
 }
 
