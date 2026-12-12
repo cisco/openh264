@@ -133,7 +133,7 @@ SECTION .text
 ;                       int iDstStride,
 ;                       int iHeight)
 ;*******************************************************************************
-WELS_EXTERN McHorVer20WidthEq4_mmx
+WELS_EXTERN_NOENDBR McHorVer20WidthEq4_mmx
     %assign  push_num 0
     LOAD_5_PARA
     SIGN_EXTENSION  r1, r1d
@@ -245,7 +245,7 @@ SECTION .text
 ;                       int32_t iHeight
 ;                       )
 ;***********************************************************************
-WELS_EXTERN McHorVer22Width8HorFirst_sse2
+WELS_EXTERN_NOENDBR McHorVer22Width8HorFirst_sse2
     %assign  push_num 0
     LOAD_5_PARA
     PUSH_XMM 8
@@ -297,7 +297,7 @@ WELS_EXTERN McHorVer22Width8HorFirst_sse2
 ;                                               int iHeight,
 ;                      );
 ;*******************************************************************************
-WELS_EXTERN McHorVer20WidthEq8_sse2
+WELS_EXTERN_NOENDBR McHorVer20WidthEq8_sse2
     %assign  push_num 0
     LOAD_5_PARA
     PUSH_XMM 8
@@ -357,7 +357,7 @@ WELS_EXTERN McHorVer20WidthEq8_sse2
 ;                                               int iHeight,
 ;                      );
 ;*******************************************************************************
-WELS_EXTERN McHorVer20WidthEq16_sse2
+WELS_EXTERN_NOENDBR McHorVer20WidthEq16_sse2
     %assign  push_num 0
     LOAD_5_PARA
     PUSH_XMM 8
@@ -443,7 +443,7 @@ WELS_EXTERN McHorVer20WidthEq16_sse2
 ;                       int iDstStride,
 ;                       int iHeight )
 ;*******************************************************************************
-WELS_EXTERN McHorVer02WidthEq8_sse2
+WELS_EXTERN_NOENDBR McHorVer02WidthEq8_sse2
     %assign  push_num 0
     INIT_X86_32_PIC r5
     LOAD_5_PARA
@@ -538,7 +538,7 @@ SECTION .text
 ;                       int32_t iWidth,
 ;                       int32_t iHeight )
 ;***********************************************************************
-WELS_EXTERN McHorVer02Height9Or17_sse2
+WELS_EXTERN_NOENDBR McHorVer02Height9Or17_sse2
     %assign  push_num 0
     INIT_X86_32_PIC r6
     LOAD_6_PARA
@@ -674,7 +674,7 @@ WELS_EXTERN McHorVer02Height9Or17_sse2
 ;                       int32_t iWidth,
 ;                       int32_t iHeight )
 ;***********************************************************************
-WELS_EXTERN McHorVer02Height5_sse2
+WELS_EXTERN_NOENDBR McHorVer02Height5_sse2
 %assign  push_num 0
 INIT_X86_32_PIC r6
 LOAD_6_PARA
@@ -811,7 +811,7 @@ ret
 ;                       int32_t iHeight
 ;                      );
 ;***********************************************************************
-WELS_EXTERN McHorVer20Width9Or17_sse2
+WELS_EXTERN_NOENDBR McHorVer20Width9Or17_sse2
     %assign  push_num 0
     INIT_X86_32_PIC r6
     LOAD_6_PARA
@@ -974,7 +974,7 @@ WELS_EXTERN McHorVer20Width9Or17_sse2
 ;                       int32_t iHeight
 ;                      );
 ;***********************************************************************
-WELS_EXTERN McHorVer20Width5_sse2
+WELS_EXTERN_NOENDBR McHorVer20Width5_sse2
 %assign  push_num 0
 INIT_X86_32_PIC r6
 LOAD_6_PARA
@@ -1050,7 +1050,7 @@ ret
 ;                           int32_t iTapStride,
 ;                           int32_t iWidth,int32_t iHeight);
 ;***********************************************************************
-WELS_EXTERN McHorVer22HorFirst_sse2
+WELS_EXTERN_NOENDBR McHorVer22HorFirst_sse2
     %assign  push_num 0
     LOAD_6_PARA
     PUSH_XMM 8
@@ -1220,7 +1220,7 @@ WELS_EXTERN McHorVer22HorFirst_sse2
 ;                                           int32_t iHeight);
 ;***********************************************************************
 
-WELS_EXTERN McHorVer22Width8VerLastAlign_sse2
+WELS_EXTERN_NOENDBR McHorVer22Width8VerLastAlign_sse2
     %assign  push_num 0
     INIT_X86_32_PIC r6
     LOAD_6_PARA
@@ -1353,7 +1353,7 @@ WELS_EXTERN McHorVer22Width8VerLastAlign_sse2
 ;                                           int32_t iHeight);
 ;***********************************************************************
 
-WELS_EXTERN McHorVer22Width8VerLastUnAlign_sse2
+WELS_EXTERN_NOENDBR McHorVer22Width8VerLastUnAlign_sse2
     %assign  push_num 0
     INIT_X86_32_PIC r6
     LOAD_6_PARA
@@ -1484,7 +1484,7 @@ WELS_EXTERN McHorVer22Width8VerLastUnAlign_sse2
 ;                           int32_t iTapStride,
 ;                           int32_t iWidth,int32_t iHeight);
 ;***********************************************************************
-WELS_EXTERN McHorVer22Width5HorFirst_sse2
+WELS_EXTERN_NOENDBR McHorVer22Width5HorFirst_sse2
 %assign  push_num 0
 LOAD_6_PARA
 PUSH_XMM 8
@@ -1578,7 +1578,7 @@ movd %9, %8
 ;                                           int32_t iHeight);
 ;***********************************************************************
 
-WELS_EXTERN McHorVer22Width4VerLastAlign_sse2
+WELS_EXTERN_NOENDBR McHorVer22Width4VerLastAlign_sse2
 %assign  push_num 0
 INIT_X86_32_PIC r6
 LOAD_6_PARA
@@ -1712,7 +1712,7 @@ ret
 ;                                           int32_t iHeight);
 ;***********************************************************************
 
-WELS_EXTERN McHorVer22Width4VerLastUnAlign_sse2
+WELS_EXTERN_NOENDBR McHorVer22Width4VerLastUnAlign_sse2
 %assign  push_num 0
 INIT_X86_32_PIC r6
 LOAD_6_PARA
@@ -2383,7 +2383,7 @@ WELS_EXTERN McHorVer20Width5Or9Or17_ssse3
 ;                                    int iHeight);
 ;*******************************************************************************
 
-WELS_EXTERN McHorVer20Width4U8ToS16_ssse3
+WELS_EXTERN_NOENDBR McHorVer20Width4U8ToS16_ssse3
 %define p_src        r0
 %define i_srcstride  r1
 %define p_dst        r2
@@ -2430,7 +2430,7 @@ WELS_EXTERN McHorVer20Width4U8ToS16_ssse3
 ;                                    int32_t iHeight);
 ;***********************************************************************
 
-WELS_EXTERN McHorVer02Width4S16ToU8_ssse3
+WELS_EXTERN_NOENDBR McHorVer02Width4S16ToU8_ssse3
 %define p_src        r0
 %define p_dst        r1
 %define i_dststride  r2
@@ -2499,7 +2499,7 @@ WELS_EXTERN McHorVer02Width4S16ToU8_ssse3
 ;                                    int32_t iHeight);
 ;***********************************************************************
 
-WELS_EXTERN McHorVer20Width8U8ToS16_ssse3
+WELS_EXTERN_NOENDBR McHorVer20Width8U8ToS16_ssse3
 %define p_src        r0
 %define i_srcstride  r1
 %define p_dst        r2
@@ -2554,7 +2554,7 @@ WELS_EXTERN McHorVer20Width8U8ToS16_ssse3
 ;                                    int32_t iHeight);
 ;***********************************************************************
 
-WELS_EXTERN McHorVer02Width5S16ToU8_ssse3
+WELS_EXTERN_NOENDBR McHorVer02Width5S16ToU8_ssse3
 %define p_src        r0
 %define i_srcstride  r1
 %define p_dst        r2
@@ -2679,7 +2679,7 @@ WELS_EXTERN McHorVer02Width5S16ToU8_ssse3
 ;                                        int32_t iHeight);
 ;***********************************************************************
 
-WELS_EXTERN McHorVer20Width9Or17U8ToS16_ssse3
+WELS_EXTERN_NOENDBR McHorVer20Width9Or17U8ToS16_ssse3
 %define p_src       r0
 %define i_srcstride r1
 %define p_dst       r2
@@ -2771,7 +2771,7 @@ WELS_EXTERN McHorVer20Width9Or17U8ToS16_ssse3
 ;                                      int32_t iHeight);
 ;***********************************************************************
 
-WELS_EXTERN McHorVer02WidthGe8S16ToU8_ssse3
+WELS_EXTERN_NOENDBR McHorVer02WidthGe8S16ToU8_ssse3
 %define p_src        r0
 %define i_srcstride  r1
 %define p_dst        r2
@@ -3699,7 +3699,7 @@ WELS_EXTERN McHorVer20Width5Or9Or17_avx2
 ;                                   int iHeight);
 ;*******************************************************************************
 
-WELS_EXTERN McHorVer20Width4U8ToS16_avx2
+WELS_EXTERN_NOENDBR McHorVer20Width4U8ToS16_avx2
 %define p_src        r0
 %define i_srcstride  r1
 %define p_dst        r2
@@ -3761,7 +3761,7 @@ WELS_EXTERN McHorVer20Width4U8ToS16_avx2
 ;                                   int32_t iHeight);
 ;***********************************************************************
 
-WELS_EXTERN McHorVer02Width4S16ToU8_avx2
+WELS_EXTERN_NOENDBR McHorVer02Width4S16ToU8_avx2
 %define p_src        r0
 %define p_dst        r1
 %define i_dststride  r2
@@ -3834,7 +3834,7 @@ WELS_EXTERN McHorVer02Width4S16ToU8_avx2
 ;                                   int iHeight);
 ;*******************************************************************************
 
-WELS_EXTERN McHorVer20Width8U8ToS16_avx2
+WELS_EXTERN_NOENDBR McHorVer20Width8U8ToS16_avx2
 %define p_src        r0
 %define i_srcstride  r1
 %define p_dst        r2
@@ -3885,7 +3885,7 @@ WELS_EXTERN McHorVer20Width8U8ToS16_avx2
 ;                                   int32_t iHeight);
 ;***********************************************************************
 
-WELS_EXTERN McHorVer02Width5S16ToU8_avx2
+WELS_EXTERN_NOENDBR McHorVer02Width5S16ToU8_avx2
 %define p_src        r0
 %define p_dst        r1
 %define i_dststride  r2
@@ -3982,7 +3982,7 @@ WELS_EXTERN McHorVer02Width5S16ToU8_avx2
 ;                                   int32_t iHeight);
 ;***********************************************************************
 
-WELS_EXTERN McHorVer02Width8S16ToU8_avx2
+WELS_EXTERN_NOENDBR McHorVer02Width8S16ToU8_avx2
 %define p_src        r0
 %define p_dst        r1
 %define i_dststride  r2
@@ -4061,7 +4061,7 @@ WELS_EXTERN McHorVer02Width8S16ToU8_avx2
 ;                                    int32_t iHeight);
 ;*******************************************************************************
 
-WELS_EXTERN McHorVer20Width16U8ToS16_avx2
+WELS_EXTERN_NOENDBR McHorVer20Width16U8ToS16_avx2
 %define p_src        r0
 %define i_srcstride  r1
 %define p_dst        r2
@@ -4117,7 +4117,7 @@ WELS_EXTERN McHorVer20Width16U8ToS16_avx2
 ;                                   int32_t iHeight);
 ;***********************************************************************
 
-WELS_EXTERN McHorVer02Width9S16ToU8_avx2
+WELS_EXTERN_NOENDBR McHorVer02Width9S16ToU8_avx2
 %define p_src        r0
 %define p_dst        r1
 %define i_dststride  r2
@@ -4220,7 +4220,7 @@ WELS_EXTERN McHorVer02Width9S16ToU8_avx2
 ;                                    int32_t iHeight);
 ;*******************************************************************************
 
-WELS_EXTERN McHorVer20Width17U8ToS16_avx2
+WELS_EXTERN_NOENDBR McHorVer20Width17U8ToS16_avx2
 %define p_src        r0
 %define i_srcstride  r1
 %define p_dst        r2
@@ -4316,7 +4316,7 @@ WELS_EXTERN McHorVer20Width17U8ToS16_avx2
 ;                                        int32_t iHeight);
 ;***********************************************************************
 
-WELS_EXTERN McHorVer02Width16Or17S16ToU8_avx2
+WELS_EXTERN_NOENDBR McHorVer02Width16Or17S16ToU8_avx2
 %define p_src        r0
 %define i_srcstride  r1
 %define p_dst        r2

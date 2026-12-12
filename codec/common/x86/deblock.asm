@@ -689,7 +689,7 @@ WELS_EXTERN DeblockChromaEq4H_ssse3
 ;
 ;********************************************************************************
 
-WELS_EXTERN DeblockLumaTransposeH2V_sse2
+WELS_EXTERN_NOENDBR DeblockLumaTransposeH2V_sse2
     push     r3
     push     r4
     push     r5
@@ -766,7 +766,7 @@ WELS_EXTERN DeblockLumaTransposeH2V_sse2
 ;
 ;*******************************************************************************************
 
-WELS_EXTERN DeblockLumaTransposeV2H_sse2
+WELS_EXTERN_NOENDBR DeblockLumaTransposeV2H_sse2
     push     r3
     push     r4
 

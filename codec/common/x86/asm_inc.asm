@@ -266,6 +266,50 @@ SECTION .note.GNU-stack noalloc noexec nowrite progbits ; Mark the stack as non-
 
 %endif
 
+;***********************************************************************
+; Control-flow Enforcement Technology (CET)
+;***********************************************************************
+
+; HAVE_CET is defined by the build system when the compiler has CET
+; enabled (e.g. -fcf-protection). Mark the function entry points as
+; indirect branch targets (IBT) and mark ELF objects as supporting IBT
+; and shadow stacks (SHSTK).
+%ifdef HAVE_CET
+    ; The endbr instructions are emitted as bytes, since NASM only
+    ; knows them from 2.15.01 on.
+    %ifdef X86_32
+        %define WELS_ENDBR db 0xf3, 0x0f, 0x1e, 0xfb ; endbr32
+    %else
+        %define WELS_ENDBR db 0xf3, 0x0f, 0x1e, 0xfa ; endbr64
+    %endif
+
+    ; The note section type needs NASM 2.15 or later.
+    %if __NASM_VERSION_ID__ >= 0x020f0000
+        %ifidn __OUTPUT_FORMAT__,elf64
+SECTION .note.gnu.property alloc noexec nowrite note align=8
+            dd 0x00000004 ; n_namesz
+            dd 0x00000010 ; n_descsz
+            dd 0x00000005 ; n_type = NT_GNU_PROPERTY_TYPE_0
+            db "GNU", 0   ; n_name
+            dd 0xc0000002 ; pr_type = GNU_PROPERTY_X86_FEATURE_1_AND
+            dd 0x00000004 ; pr_datasz
+            dd 0x00000003 ; pr_data = GNU_PROPERTY_X86_FEATURE_1_IBT | GNU_PROPERTY_X86_FEATURE_1_SHSTK
+            dd 0x00000000 ; pr_padding
+        %elifidn __OUTPUT_FORMAT__,elf
+SECTION .note.gnu.property alloc noexec nowrite note align=4
+            dd 0x00000004 ; n_namesz
+            dd 0x0000000c ; n_descsz
+            dd 0x00000005 ; n_type = NT_GNU_PROPERTY_TYPE_0
+            db "GNU", 0   ; n_name
+            dd 0xc0000002 ; pr_type = GNU_PROPERTY_X86_FEATURE_1_AND
+            dd 0x00000004 ; pr_datasz
+            dd 0x00000003 ; pr_data = GNU_PROPERTY_X86_FEATURE_1_IBT | GNU_PROPERTY_X86_FEATURE_1_SHSTK
+        %endif
+    %endif
+%else
+    %define WELS_ENDBR
+%endif
+
 %macro LOAD_PARA 2
     mov %1, %2
 %endmacro
@@ -484,7 +528,22 @@ SECTION .note.GNU-stack noalloc noexec nowrite progbits ; Mark the stack as non-
     %endif
 %endmacro
 
-%macro WELS_EXTERN 1
+; Keep the assembly functions out of the dynamic symbol table of ELF
+; shared libraries. This also lets direct calls from C bind locally
+; instead of going through the PLT.
+%ifndef WELS_PRIVATE_EXTERN
+    %ifidn __OUTPUT_FORMAT__,elf64
+        %define WELS_PRIVATE_EXTERN function hidden
+    %elifidn __OUTPUT_FORMAT__,elf
+        %define WELS_PRIVATE_EXTERN function hidden
+    %endif
+%endif
+
+; Use WELS_EXTERN for functions that are reached through an indirect
+; branch (e.g. a function pointer), so they start with an endbr
+; instruction when CET is enabled. Use WELS_EXTERN_NOENDBR for functions
+; that are only called directly.
+%macro WELS_EXTERN_NOENDBR 1
     ALIGN 16, nop
     %ifdef PREFIX
         %ifdef WELS_PRIVATE_EXTERN
@@ -501,6 +560,11 @@ SECTION .note.GNU-stack noalloc noexec nowrite progbits ; Mark the stack as non-
         %endif
     %endif
     %1:
+%endmacro
+
+%macro WELS_EXTERN 1
+    WELS_EXTERN_NOENDBR %1
+    WELS_ENDBR
 %endmacro
 
 %macro WELS_AbsW 2
