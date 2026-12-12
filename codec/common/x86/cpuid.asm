@@ -58,7 +58,7 @@ SECTION .text
 ;******************************************************************************************
 ;   int32_t WelsCPUIdVerify()
 ;******************************************************************************************
-WELS_EXTERN WelsCPUIdVerify
+WELS_EXTERN_NOENDBR WelsCPUIdVerify
     push    r1
     PUSHRFLAGS
     PUSHRFLAGS
@@ -76,7 +76,7 @@ WELS_EXTERN WelsCPUIdVerify
 ;****************************************************************************************************
 %ifdef       WIN64
 
-WELS_EXTERN WelsCPUId
+WELS_EXTERN_NOENDBR WelsCPUId
     push     rbx
     push     rdx
 
@@ -94,7 +94,7 @@ WELS_EXTERN WelsCPUId
     ret
 
 %elifdef     UNIX64
-WELS_EXTERN WelsCPUId
+WELS_EXTERN_NOENDBR WelsCPUId
     push     rbx
     push     rcx
     push     rdx
@@ -114,7 +114,7 @@ WELS_EXTERN WelsCPUId
 
 %elifdef     X86_32
 
-WELS_EXTERN WelsCPUId
+WELS_EXTERN_NOENDBR WelsCPUId
     push    ebx
     push    edi
 
@@ -143,7 +143,7 @@ WELS_EXTERN WelsCPUId
 ;****************************************************************************************************
 ;   int32_t WelsCPUSupportAVX( uint32_t eax, uint32_t ecx )
 ;****************************************************************************************************
-WELS_EXTERN WelsCPUSupportAVX
+WELS_EXTERN_NOENDBR WelsCPUSupportAVX
 %ifdef     WIN64
     mov   eax,    ecx
     mov   ecx,    edx
@@ -176,7 +176,7 @@ avx_not_supported:
 ;****************************************************************************************************
 ;   int32_t WelsCPUSupportFMA( uint32_t eax, uint32_t ecx )
 ;****************************************************************************************************
-WELS_EXTERN WelsCPUSupportFMA
+WELS_EXTERN_NOENDBR WelsCPUSupportFMA
 %ifdef     WIN64
     mov   eax,   ecx
     mov   ecx,   edx
@@ -206,14 +206,14 @@ fma_not_supported:
 ;******************************************************************************************
 ;   void WelsEmms()
 ;******************************************************************************************
-WELS_EXTERN WelsEmms
+WELS_EXTERN_NOENDBR WelsEmms
     emms    ; empty mmx technology states
     ret
 
 ;*****************************************************************************
 ;   int32_t WelsCPUDetectAVX512()
 ;*****************************************************************************
-WELS_EXTERN WelsCPUDetectAVX512
+WELS_EXTERN_NOENDBR WelsCPUDetectAVX512
 %ifdef    X86_32
     push ebx
 %else

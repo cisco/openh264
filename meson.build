@@ -151,6 +151,12 @@ use_asm_gen = false
 if cpu_family in ['x86', 'x86_64']
   nasm = find_program('nasm')
 
+  # Enable Control-flow Enforcement Technology (CET) support in the
+  # assembly when the compiler has it enabled (e.g. -fcf-protection).
+  if cpp.get_define('__CET__') != ''
+    asm_args += ['-DHAVE_CET']
+  endif
+
   use_asm_gen = true
   asm_gen = generator(nasm,
     output : '@BASENAME@.o',
