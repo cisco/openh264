@@ -21,6 +21,9 @@ CXX_O=-Fo$@
 ifeq ($(ASM_ARCH), arm64)
 CCAS = clang-cl
 CCASFLAGS = -nologo -DHAVE_NEON_AARCH64 --target=arm64-windows
+# The aarch64 assembly requires this define, which is predefined by
+# GCC and Clang.
+CFLAGS += -D__aarch64__
 endif
 
 
