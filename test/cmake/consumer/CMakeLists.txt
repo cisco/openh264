@@ -24,26 +24,72 @@ if(WIN32)
       VERBATIM
     )
   endforeach()
-  get_filename_component(linker_dir "${CMAKE_LINKER}" DIRECTORY)
-  find_program(OPENH264_DUMPBIN NAMES dumpbin HINTS "${linker_dir}" REQUIRED)
-  if(CMAKE_VS_PLATFORM_NAME)
-    set(expected_arch "${CMAKE_VS_PLATFORM_NAME}")
+  if(MINGW)
+    if(NOT CMAKE_OBJDUMP OR NOT CMAKE_NM)
+      message(FATAL_ERROR "MinGW installed-consumer tests require the toolchain's objdump and nm.")
+    endif()
+    if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+      set(expected_arch x64)
+    else()
+      set(expected_arch x86)
+    endif()
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(OPENH264_PC_SHARED REQUIRED IMPORTED_TARGET openh264)
+    pkg_check_modules(OPENH264_PC_STATIC REQUIRED openh264-static)
+    add_executable(consumer_pc_shared api_smoke.c)
+    target_link_libraries(consumer_pc_shared PRIVATE PkgConfig::OPENH264_PC_SHARED)
+    add_executable(consumer_pc_static api_smoke.c)
+    target_include_directories(consumer_pc_static PRIVATE ${OPENH264_PC_STATIC_INCLUDE_DIRS})
+    target_compile_options(consumer_pc_static PRIVATE ${OPENH264_PC_STATIC_CFLAGS_OTHER})
+    target_link_directories(consumer_pc_static PRIVATE ${OPENH264_PC_STATIC_STATIC_LIBRARY_DIRS})
+    target_link_options(consumer_pc_static PRIVATE ${OPENH264_PC_STATIC_STATIC_LDFLAGS_OTHER})
+    target_link_libraries(consumer_pc_static PRIVATE ${OPENH264_PC_STATIC_STATIC_LIBRARIES})
+    foreach(kind IN ITEMS static shared)
+      add_test(NAME consumer_pc_${kind} COMMAND consumer_pc_${kind})
+    endforeach()
+    add_custom_command(TARGET consumer_pc_shared POST_BUILD
+      COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+        "$<TARGET_FILE:OpenH264::shared>" "$<TARGET_FILE_DIR:consumer_pc_shared>"
+      VERBATIM
+    )
+    add_test(NAME mingw_library_artifacts
+      COMMAND "${CMAKE_COMMAND}"
+        "-DOBJDUMP=${CMAKE_OBJDUMP}"
+        "-DNM=${CMAKE_NM}"
+        "-DARCH=${expected_arch}"
+        "-DDLL=$<TARGET_FILE:OpenH264::shared>"
+        "-DIMPLIB=$<TARGET_LINKER_FILE:OpenH264::shared>"
+        "-DSTATIC=$<TARGET_FILE:OpenH264::static>"
+        "-DC_SHARED=$<TARGET_FILE:consumer_c_shared>"
+        "-DCPP_SHARED=$<TARGET_FILE:consumer_cpp_shared>"
+        "-DPC_SHARED=$<TARGET_FILE:consumer_pc_shared>"
+        "-DC_STATIC=$<TARGET_FILE:consumer_c_static>"
+        "-DCPP_STATIC=$<TARGET_FILE:consumer_cpp_static>"
+        "-DPC_STATIC=$<TARGET_FILE:consumer_pc_static>"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/mingw_artifacts.cmake"
+    )
   else()
-    set(expected_arch "${MSVC_CXX_ARCHITECTURE_ID}")
+    get_filename_component(linker_dir "${CMAKE_LINKER}" DIRECTORY)
+    find_program(OPENH264_DUMPBIN NAMES dumpbin HINTS "${linker_dir}" REQUIRED)
+    if(CMAKE_VS_PLATFORM_NAME)
+      set(expected_arch "${CMAKE_VS_PLATFORM_NAME}")
+    else()
+      set(expected_arch "${MSVC_CXX_ARCHITECTURE_ID}")
+    endif()
+    add_test(NAME windows_library_artifacts
+      COMMAND "${CMAKE_COMMAND}"
+        "-DDUMPBIN=${OPENH264_DUMPBIN}"
+        "-DARCH=${expected_arch}"
+        "-DDLL=$<TARGET_FILE:OpenH264::shared>"
+        "-DIMPLIB=$<TARGET_LINKER_FILE:OpenH264::shared>"
+        "-DSTATIC=$<TARGET_FILE:OpenH264::static>"
+        "-DC_SHARED=$<TARGET_FILE:consumer_c_shared>"
+        "-DCPP_SHARED=$<TARGET_FILE:consumer_cpp_shared>"
+        "-DC_STATIC=$<TARGET_FILE:consumer_c_static>"
+        "-DCPP_STATIC=$<TARGET_FILE:consumer_cpp_static>"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/windows_artifacts.cmake"
+    )
   endif()
-  add_test(NAME windows_library_artifacts
-    COMMAND "${CMAKE_COMMAND}"
-      "-DDUMPBIN=${OPENH264_DUMPBIN}"
-      "-DARCH=${expected_arch}"
-      "-DDLL=$<TARGET_FILE:OpenH264::shared>"
-      "-DIMPLIB=$<TARGET_LINKER_FILE:OpenH264::shared>"
-      "-DSTATIC=$<TARGET_FILE:OpenH264::static>"
-      "-DC_SHARED=$<TARGET_FILE:consumer_c_shared>"
-      "-DCPP_SHARED=$<TARGET_FILE:consumer_cpp_shared>"
-      "-DC_STATIC=$<TARGET_FILE:consumer_c_static>"
-      "-DCPP_STATIC=$<TARGET_FILE:consumer_cpp_static>"
-      -P "${CMAKE_CURRENT_SOURCE_DIR}/windows_artifacts.cmake"
-  )
 elseif(APPLE)
   find_program(OPENH264_XCRUN NAMES xcrun REQUIRED)
   set(expected_arch "${CMAKE_OSX_ARCHITECTURES}")

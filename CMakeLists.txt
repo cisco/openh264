@@ -231,6 +231,8 @@ function(openh264_configure_target target)
   target_compile_definitions(${target} PRIVATE ${openh264_arch_definitions})
   if(MSVC)
     target_compile_options(${target} PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:/W3;/EHsc>")
+  elseif(MINGW)
+    target_compile_options(${target} PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:-Wall>")
   else()
     target_compile_options(${target} PRIVATE
       "$<$<COMPILE_LANGUAGE:CXX>:-Wall;-fstack-protector-all;-stdlib=libc++>"
@@ -265,6 +267,9 @@ if(WIN32)
     ARCHIVE_OUTPUT_NAME openh264_dll
     WINDOWS_EXPORT_ALL_SYMBOLS OFF
   )
+  if(MINGW)
+    target_link_libraries(openh264_static INTERFACE "$<$<LINK_LANGUAGE:C>:stdc++>")
+  endif()
 else()
   target_link_libraries(openh264_static INTERFACE "$<$<LINK_LANGUAGE:C>:c++>")
   set_target_properties(openh264_shared PROPERTIES
@@ -325,7 +330,11 @@ endforeach()
 set(OPENH264_PC_LIBRARY openh264)
 set(OPENH264_PC_LIBS_PRIVATE "-lc++ ${CMAKE_THREAD_LIBS_INIT}")
 if(WIN32)
-  set(OPENH264_PC_LIBS_PRIVATE "")
+  if(MINGW)
+    set(OPENH264_PC_LIBS_PRIVATE "-lstdc++ ${CMAKE_THREAD_LIBS_INIT}")
+  else()
+    set(OPENH264_PC_LIBS_PRIVATE "")
+  endif()
   configure_file(cmake/openh264.pc.in "${CMAKE_CURRENT_BINARY_DIR}/openh264-static.pc" @ONLY)
   install(FILES "${CMAKE_CURRENT_BINARY_DIR}/openh264-static.pc"
     DESTINATION "${CMAKE_INSTALL_LIBDIR}/pkgconfig"
