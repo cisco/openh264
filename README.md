@@ -267,6 +267,22 @@ configurations because their assembler flags are identical; the original
 Makefile is not invoked. On Apple Silicon, use an x86_64/Rosetta run destination
 for this project.
 
+### macOS CI validation
+
+[macOS CMake CI](.github/workflows/cmake-macos.yml) runs ARM64 on `macos-15`
+and x86_64 on `macos-15-intel`, checking that the runner architecture matches
+the target. Its eight jobs cover both Xcode and Unix Makefiles in Debug and
+Release. Xcode jobs build the generated project directly with `xcodebuild`;
+Makefiles jobs invoke `make`. Both run the original UTs and codec/console tests.
+
+Each job installs and relocates the package, then builds and runs independent
+C/C++ static and shared consumers. Checks validate Mach-O architecture, ABI-8
+install names and symlinks, public exports, and actual dylib dependencies.
+The installed console tools also perform a file round-trip. Packages are
+archived before uploading to preserve library symlinks. This workflow runs on
+the dedicated `ci/native-cmake-windows` branch and relevant pull requests;
+adding these CI cases does not require changing the feature branch.
+
 The two CTest smoke tests exercise encoding and decoding through the static and
 shared libraries without downloading test dependencies. A console round-trip
 test also checks the original tools against a sample YUV file. For a library-only

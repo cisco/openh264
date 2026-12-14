@@ -44,4 +44,22 @@ if(WIN32)
       "-DCPP_STATIC=$<TARGET_FILE:consumer_cpp_static>"
       -P "${CMAKE_CURRENT_SOURCE_DIR}/windows_artifacts.cmake"
   )
+elseif(APPLE)
+  find_program(OPENH264_XCRUN NAMES xcrun REQUIRED)
+  set(expected_arch "${CMAKE_OSX_ARCHITECTURES}")
+  if(NOT expected_arch)
+    set(expected_arch "${CMAKE_SYSTEM_PROCESSOR}")
+  endif()
+  add_test(NAME macos_library_artifacts
+    COMMAND "${CMAKE_COMMAND}"
+      "-DXCRUN=${OPENH264_XCRUN}"
+      "-DARCH=${expected_arch}"
+      "-DDYLIB=$<TARGET_FILE:OpenH264::shared>"
+      "-DSTATIC=$<TARGET_FILE:OpenH264::static>"
+      "-DC_SHARED=$<TARGET_FILE:consumer_c_shared>"
+      "-DCPP_SHARED=$<TARGET_FILE:consumer_cpp_shared>"
+      "-DC_STATIC=$<TARGET_FILE:consumer_c_static>"
+      "-DCPP_STATIC=$<TARGET_FILE:consumer_cpp_static>"
+      -P "${CMAKE_CURRENT_SOURCE_DIR}/macos_artifacts.cmake"
+  )
 endif()

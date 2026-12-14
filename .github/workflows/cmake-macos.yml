@@ -1,0 +1,166 @@
+name: macOS CMake
+
+on:
+  push:
+    branches: [ci/native-cmake-windows]
+    paths:
+      - CMakeLists.txt
+      - cmake/**
+      - codec/**
+      - test/**
+      - res/**
+      - .github/workflows/cmake-macos.yml
+  pull_request:
+    paths:
+      - CMakeLists.txt
+      - cmake/**
+      - codec/**
+      - test/**
+      - res/**
+      - .github/workflows/cmake-macos.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    name: ${{ matrix.arch }}-${{ matrix.generator_id }}-${{ matrix.configuration }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        arch: [arm64, x86_64]
+        generator_id: [xcode, make]
+        configuration: [Debug, Release]
+        include:
+          - arch: arm64
+            runner: macos-15
+          - arch: x86_64
+            runner: macos-15-intel
+          - generator_id: xcode
+            generator: Xcode
+          - generator_id: make
+            generator: Unix Makefiles
+    defaults:
+      run:
+        shell: bash
+    env:
+      ARCH: ${{ matrix.arch }}
+      CONFIGURATION: ${{ matrix.configuration }}
+      GENERATOR: ${{ matrix.generator }}
+      GENERATOR_ID: ${{ matrix.generator_id }}
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify native runner and tools
+        run: |
+          if [[ "$(uname -m)" != "$ARCH" ]]; then
+            echo "Expected a native $ARCH runner, got $(uname -m)" >&2
+            exit 1
+          fi
+          cmake --version
+          xcodebuild -version
+          if [[ "$ARCH" == x86_64 ]]; then
+            if ! command -v nasm >/dev/null; then brew install nasm; fi
+            nasm -v
+          fi
+          if ! command -v pkg-config >/dev/null; then brew install pkgconf; fi
+      - name: Obtain upstream test dependency
+        run: git clone --depth 1 --branch v1.15.2 https://github.com/google/googletest.git gtest
+      - name: Configure
+        run: |
+          options=()
+          if [[ "$GENERATOR_ID" == make ]]; then
+            options+=("-DCMAKE_BUILD_TYPE=$CONFIGURATION")
+          fi
+          cmake -S . -B "$RUNNER_TEMP/openh264-build" -G "$GENERATOR" \
+            "-DCMAKE_OSX_ARCHITECTURES=$ARCH" -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 \
+            "-DCMAKE_INSTALL_PREFIX=$RUNNER_TEMP/OpenH264 stage" \
+            -DBUILD_TESTING=ON -DOPENH264_BUILD_CONSOLE=ON -DOPENH264_BUILD_UNIT_TESTS=ON \
+            "${options[@]}"
+      - name: Build generated native project
+        run: |
+          if [[ "$GENERATOR_ID" == xcode ]]; then
+            test -f "$RUNNER_TEMP/openh264-build/OpenH264.xcodeproj/project.pbxproj"
+            xcodebuild -project "$RUNNER_TEMP/openh264-build/OpenH264.xcodeproj" \
+              -target ALL_BUILD -configuration "$CONFIGURATION" -jobs 4 -quiet \
+              2>&1 | tee "$RUNNER_TEMP/openh264-build/native-build.log"
+          else
+            test -f "$RUNNER_TEMP/openh264-build/Makefile"
+            make -C "$RUNNER_TEMP/openh264-build" -j4 \
+              2>&1 | tee "$RUNNER_TEMP/openh264-build/native-build.log"
+          fi
+      - name: Run codec, console, and unit tests
+        run: |
+          ctest --test-dir "$RUNNER_TEMP/openh264-build" -C "$CONFIGURATION" \
+            --output-on-failure --no-tests=error --timeout 180
+      - name: Install and relocate the package
+        run: |
+          cmake --install "$RUNNER_TEMP/openh264-build" --config "$CONFIGURATION"
+          mv "$RUNNER_TEMP/OpenH264 stage" "$RUNNER_TEMP/OpenH264 install"
+          export PKG_CONFIG_PATH="$RUNNER_TEMP/OpenH264 install/lib/pkgconfig"
+          pkg-config --validate openh264
+          pkg-config --modversion openh264
+          pkg-config --cflags --libs openh264
+          if [[ "$(pkg-config --path openh264)" != "$PKG_CONFIG_PATH/openh264.pc" ]]; then
+            echo "pkg-config did not select the relocated package" >&2
+            exit 1
+          fi
+      - name: Configure installed-library consumers
+        run: |
+          options=()
+          if [[ "$GENERATOR_ID" == make ]]; then
+            options+=("-DCMAKE_BUILD_TYPE=$CONFIGURATION")
+          fi
+          cmake -S test/cmake/consumer -B "$RUNNER_TEMP/openh264-consumer" -G "$GENERATOR" \
+            "-DCMAKE_OSX_ARCHITECTURES=$ARCH" -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 \
+            "-DCMAKE_PREFIX_PATH=$RUNNER_TEMP/OpenH264 install" "${options[@]}"
+      - name: Build installed-library consumers
+        run: cmake --build "$RUNNER_TEMP/openh264-consumer" --config "$CONFIGURATION" --parallel 4
+      - name: Verify installed linking, loading, and Mach-O artifacts
+        run: |
+          ctest --test-dir "$RUNNER_TEMP/openh264-consumer" -C "$CONFIGURATION" \
+            --output-on-failure --no-tests=error
+          for tool in h264enc h264dec; do
+            actual_arch="$(xcrun lipo -archs "$RUNNER_TEMP/OpenH264 install/bin/$tool")"
+            if [[ "$actual_arch" != "$ARCH" ]]; then
+              echo "$tool has unexpected architecture: $actual_arch" >&2
+              exit 1
+            fi
+          done
+          cmake "-DENCODER=$RUNNER_TEMP/OpenH264 install/bin/h264enc" \
+            "-DDECODER=$RUNNER_TEMP/OpenH264 install/bin/h264dec" \
+            "-DINPUT=$GITHUB_WORKSPACE/res/CiscoVT2people_160x96_6fps.yuv" \
+            "-DOUTPUT_DIR=$RUNNER_TEMP/installed-console-roundtrip" \
+            -P test/cmake/console_roundtrip.cmake
+      - name: Package installed artifacts
+        run: |
+          tar -czf "$RUNNER_TEMP/openh264-macos-$ARCH-$GENERATOR_ID-$CONFIGURATION.tar.gz" \
+            -C "$RUNNER_TEMP/OpenH264 install" .
+      - name: Upload installed artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: openh264-macos-${{ matrix.arch }}-${{ matrix.generator_id }}-${{ matrix.configuration }}
+          path: ${{ runner.temp }}/openh264-macos-${{ matrix.arch }}-${{ matrix.generator_id }}-${{ matrix.configuration }}.tar.gz
+          if-no-files-found: error
+      - name: Upload failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: diagnostics-macos-${{ matrix.arch }}-${{ matrix.generator_id }}-${{ matrix.configuration }}
+          path: |
+            ${{ runner.temp }}/openh264-build/CMakeFiles/CMakeConfigureLog.yaml
+            ${{ runner.temp }}/openh264-build/native-build.log
+            ${{ runner.temp }}/openh264-build/Testing/Temporary
+            ${{ runner.temp }}/openh264-consumer/CMakeFiles/CMakeConfigureLog.yaml
+            ${{ runner.temp }}/openh264-consumer/Testing/Temporary
