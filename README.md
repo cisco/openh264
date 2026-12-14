@@ -347,6 +347,90 @@ pkg-config --static --libs openh264
 `pkg-config --static` includes the dependencies needed for static linking; it
 does not itself force a linker to select the static library over a shared one.
 
+Using CMake on Windows
+---------------------
+
+The native Windows build targets x64, x86 (`Win32` in Visual Studio), and ARM64.
+It requires CMake 3.25 or newer, a Windows SDK, and MSVC or clang-cl. macOS still
+requires only CMake 3.20. ARM32, ARM64EC, and MinGW are not supported by this
+CMake build.
+
+- x64 and x86 require NASM on `PATH`, or set `OPENH264_NASM_EXECUTABLE`.
+  The upstream assembly is built as `win64` or `win32`, with the corresponding
+  Windows calling convention and runtime CPU feature detection.
+- ARM64 requires LLVM's `clang` assembler driver on `PATH`, installed with LLVM
+  or Visual Studio's C++ Clang tools, or set `OPENH264_CLANG_EXECUTABLE` to
+  `clang.exe`. C/C++ can still be compiled with MSVC. Clang directly assembles
+  the upstream NEON sources as ARM64 COFF; no Makefile or gas-preprocessor is used.
+
+From a Windows terminal with Visual Studio and its C++ tools installed:
+
+``` powershell
+# Obtain the upstream test dependency if gtest is not already present.
+git clone --depth 1 --branch v1.15.2 https://github.com/google/googletest.git gtest
+
+cmake -S . -B ../cmake-windows-x64 -G "Visual Studio 17 2022" -A x64 `
+  -DBUILD_TESTING=ON -DOPENH264_BUILD_UNIT_TESTS=ON
+cmake --build ../cmake-windows-x64 --config Debug --parallel 4
+ctest --test-dir ../cmake-windows-x64 -C Debug --output-on-failure
+cmake --install ../cmake-windows-x64 --config Debug --prefix ../install-windows-x64-debug
+```
+
+For a newer Visual Studio, choose its generator from `cmake --help`. Use `-A Win32`
+or `-A ARM64` and separate build/install directories for the other architectures.
+Building ARM64 on an x64 Windows host is a cross-build: running its tests requires
+Windows ARM64. macOS cannot run the Windows binaries through Rosetta.
+
+The library targets and console/UT switches are the same as on macOS.
+For a library-only build, set `BUILD_TESTING`, `OPENH264_BUILD_CONSOLE`, and
+`OPENH264_BUILD_UNIT_TESTS` to `OFF`. Debug and Release both keep assembly enabled.
+
+| Installed artifact | Purpose |
+| --- | --- |
+| `lib/openh264.lib` | Static library |
+| `bin/openh264.dll` | Shared library with the original public exports and version resource |
+| `lib/openh264_dll.lib` | DLL import library, deliberately distinct from the static library |
+| `bin/openh264.pdb` | DLL debug symbols for Debug and RelWithDebInfo |
+| `bin/h264enc.exe`, `bin/h264dec.exe` | Original console tools, when enabled |
+| `include/wels/`, `lib/cmake/OpenH264/` | Public headers and relocatable CMake package |
+
+The default MSVC runtime is `/MD` for Release and `/MDd` for Debug. Override it
+with the standard `CMAKE_MSVC_RUNTIME_LIBRARY` variable if needed, and use a
+matching runtime in consuming projects. Compiler debug information defaults to
+embedded `/Z7`, so installed static libraries do not require separate compiler
+PDB files. A local GoogleTest checkout uses the same runtime policy.
+
+`OpenH264::shared` carries both DLL and import-library paths; `OpenH264::static`
+selects the real static library. On Windows, `openh264.pc` selects the import
+library and `openh264-static.pc` selects the static library. Neither contains
+the macOS `-lc++` dependency.
+
+For Visual Studio debugging, select `h264enc`, `h264dec`, or `codec_unittest` as
+the startup project and provide console arguments or a `--gtest_filter`.
+The console and UT debugger working directory is the source directory so
+`res/` and `testbin/` resolve correctly.
+
+### Windows validation
+
+[Windows CMake CI](.github/workflows/cmake-windows.yml) covers x64, Win32, and
+ARM64 in Debug and Release on Windows runners. It builds the generated Visual
+Studio solution, runs the codec/console/UT tests, installs the package, and builds
+independent [C/C++ consumers](test/cmake/consumer). Those consumers execute real
+codec calls through both static and shared libraries. A Windows-specific check
+uses `dumpbin` to validate the DLL architecture, all public exports, the import
+library, and the consumers' actual DLL dependencies. Installed artifacts and
+failure diagnostics are uploaded separately for each architecture/configuration.
+
+The installed-consumer check can also be run manually:
+
+``` powershell
+cmake -S test/cmake/consumer -B ../consumer-windows-x64 `
+  -G "Visual Studio 17 2022" -A x64 `
+  "-DCMAKE_PREFIX_PATH=$PWD/../install-windows-x64-debug"
+cmake --build ../consumer-windows-x64 --config Debug --parallel 4
+ctest --test-dir ../consumer-windows-x64 -C Debug --output-on-failure
+```
+
 Using the Source
 ----------------
 - `codec` - encoder, decoder, console (test app), build (makefile, vcproj)

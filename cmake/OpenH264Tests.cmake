@@ -1,11 +1,14 @@
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/gtest/CMakeLists.txt")
+  if(MSVC)
+    set(gtest_force_shared_crt ON)
+  endif()
   add_subdirectory(gtest "${CMAKE_CURRENT_BINARY_DIR}/gtest" EXCLUDE_FROM_ALL)
 else()
   find_package(GTest 1.15.2 QUIET)
   if(NOT GTest_FOUND)
     message(FATAL_ERROR
       "OpenH264 unit tests require GoogleTest. Run 'make gtest-bootstrap' in the "
-      "source directory to obtain upstream's v1.15.2, or set GTest_DIR to an installed package."
+      "source directory, clone GoogleTest v1.15.2 into 'gtest', or set GTest_DIR to an installed package."
     )
   endif()
 endif()
@@ -99,6 +102,9 @@ foreach(group IN ITEMS api common decoder encoder processing)
   openh264_configure_target(openh264_ut_${group})
   target_include_directories(openh264_ut_${group} PRIVATE test)
   target_link_libraries(openh264_ut_${group} PRIVATE GTest::gtest)
+  if(MSVC)
+    target_compile_definitions(openh264_ut_${group} PRIVATE _CRT_SECURE_NO_WARNINGS)
+  endif()
   list(APPEND openh264_unit_sources "$<TARGET_OBJECTS:openh264_ut_${group}>")
 endforeach()
 
@@ -108,6 +114,7 @@ target_link_libraries(codec_unittest PRIVATE OpenH264::static GTest::gtest)
 set_target_properties(codec_unittest PROPERTIES
   XCODE_GENERATE_SCHEME TRUE
   XCODE_SCHEME_WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+  VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
 )
 
 include(GoogleTest)

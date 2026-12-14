@@ -5,6 +5,6 @@ includedir=@OPENH264_PC_INCLUDEDIR@
 Name: OpenH264
 Description: H.264 encoder and decoder library
 Version: @PROJECT_VERSION@
-Libs: -L"${libdir}" -lopenh264
-Libs.private: -lc++ @CMAKE_THREAD_LIBS_INIT@
+Libs: -L"${libdir}" -l@OPENH264_PC_LIBRARY@
+Libs.private: @OPENH264_PC_LIBS_PRIVATE@
 Cflags: -I"${includedir}"

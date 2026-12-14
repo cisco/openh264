@@ -6,31 +6,7 @@ endif()
 
 project(OpenH264 VERSION 2.7.0 LANGUAGES NONE)
 
-if(NOT CMAKE_OSX_ARCHITECTURES)
-  set(CMAKE_OSX_ARCHITECTURES "${CMAKE_HOST_SYSTEM_PROCESSOR}" CACHE STRING
-    "Target macOS architecture (arm64 or x86_64)" FORCE)
-endif()
-set_property(CACHE CMAKE_OSX_ARCHITECTURES PROPERTY STRINGS arm64 x86_64)
-if(NOT CMAKE_SYSTEM_NAME STREQUAL "Darwin" OR
-   NOT CMAKE_OSX_ARCHITECTURES MATCHES "^(arm64|x86_64)$")
-  message(FATAL_ERROR
-    "This CMake build supports macOS arm64 or x86_64, one architecture per build directory.")
-endif()
-enable_language(C CXX)
-if(NOT CMAKE_CXX_COMPILER_ID MATCHES "^(AppleClang|Clang)$")
-  message(FATAL_ERROR "This CMake build requires Clang and the macOS SDK.")
-endif()
-
-if(CMAKE_OSX_ARCHITECTURES STREQUAL "arm64")
-  enable_language(ASM)
-  set(openh264_arch_definitions HAVE_NEON_AARCH64)
-  set(openh264_asm_include_dir codec/common/arm64)
-else()
-  find_program(OPENH264_NASM_EXECUTABLE NAMES nasm
-    DOC "NASM assembler for macOS x86_64" REQUIRED)
-  set(openh264_arch_definitions X86_ASM HAVE_AVX2)
-  set(openh264_asm_include_dir codec/common/x86)
-endif()
+include(cmake/OpenH264Platform.cmake NO_POLICY_SCOPE)
 
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
@@ -56,8 +32,8 @@ add_library(openh264_common OBJECT
   codec/common/src/WelsThreadLib.cpp
   codec/common/src/WelsThreadPool.cpp
 )
-if(CMAKE_OSX_ARCHITECTURES STREQUAL "arm64")
-  target_sources(openh264_common PRIVATE
+if(openh264_arch STREQUAL "arm64")
+  openh264_add_assembly(openh264_common
     codec/common/arm64/copy_mb_aarch64_neon.S
     codec/common/arm64/deblocking_aarch64_neon.S
     codec/common/arm64/expand_picture_aarch64_neon.S
@@ -85,8 +61,8 @@ add_library(openh264_processing OBJECT
   codec/processing/src/vaacalc/vaacalcfuncs.cpp
   codec/processing/src/vaacalc/vaacalculation.cpp
 )
-if(CMAKE_OSX_ARCHITECTURES STREQUAL "arm64")
-  target_sources(openh264_processing PRIVATE
+if(openh264_arch STREQUAL "arm64")
+  openh264_add_assembly(openh264_processing
     codec/processing/src/arm64/adaptive_quantization_aarch64_neon.S
     codec/processing/src/arm64/down_sample_aarch64_neon.S
     codec/processing/src/arm64/pixel_sad_aarch64_neon.S
@@ -136,8 +112,8 @@ add_library(openh264_encoder OBJECT
   codec/encoder/core/src/wels_task_management.cpp
   codec/encoder/plus/src/welsEncoderExt.cpp
 )
-if(CMAKE_OSX_ARCHITECTURES STREQUAL "arm64")
-  target_sources(openh264_encoder PRIVATE
+if(openh264_arch STREQUAL "arm64")
+  openh264_add_assembly(openh264_encoder
     codec/encoder/core/arm64/intra_pred_aarch64_neon.S
     codec/encoder/core/arm64/intra_pred_sad_3_opt_aarch64_neon.S
     codec/encoder/core/arm64/memory_aarch64_neon.S
@@ -175,8 +151,8 @@ add_library(openh264_decoder OBJECT
   codec/decoder/core/src/wels_decoder_thread.cpp
   codec/decoder/plus/src/welsDecoderExt.cpp
 )
-if(CMAKE_OSX_ARCHITECTURES STREQUAL "arm64")
-  target_sources(openh264_decoder PRIVATE
+if(openh264_arch STREQUAL "arm64")
+  openh264_add_assembly(openh264_decoder
     codec/decoder/core/arm64/block_add_aarch64_neon.S
     codec/decoder/core/arm64/intra_pred_aarch64_neon.S
   )
@@ -199,7 +175,7 @@ foreach(component IN ITEMS common processing encoder decoder)
   list(APPEND openh264_library_sources "$<TARGET_OBJECTS:openh264_${component}>")
 endforeach()
 
-if(CMAKE_OSX_ARCHITECTURES STREQUAL "x86_64")
+if(openh264_arch MATCHES "^x86")
   set(openh264_x86_sources
     codec/common/x86/cpuid.asm
     codec/common/x86/dct.asm
@@ -225,38 +201,23 @@ if(CMAKE_OSX_ARCHITECTURES STREQUAL "x86_64")
     codec/processing/src/x86/downsample_bilinear.asm
     codec/processing/src/x86/vaa.asm
   )
-  # Custom NASM rules also work with Xcode, which cannot compile ASM_NASM sources.
-  # The assembler inputs and flags are identical for all build configurations.
-  set(openh264_x86_objects)
-  foreach(source IN LISTS openh264_x86_sources)
-    set(object "${CMAKE_CURRENT_BINARY_DIR}/nasm/${source}.o")
-    get_filename_component(object_dir "${object}" DIRECTORY)
-    add_custom_command(OUTPUT "${object}"
-      COMMAND "${CMAKE_COMMAND}" -E make_directory "${object_dir}"
-      COMMAND "${OPENH264_NASM_EXECUTABLE}" -f macho64 -DPREFIX -DUNIX64 -DHAVE_AVX2
-        "-I${CMAKE_CURRENT_SOURCE_DIR}/codec/common/x86/"
-        "${CMAKE_CURRENT_SOURCE_DIR}/${source}" -o "${object}"
-      DEPENDS "${source}" codec/common/x86/asm_inc.asm "${OPENH264_NASM_EXECUTABLE}"
-      COMMENT "Assembling ${source} for macOS x86_64"
-      VERBATIM
-    )
-    set_source_files_properties("${object}" PROPERTIES GENERATED TRUE EXTERNAL_OBJECT TRUE)
-    list(APPEND openh264_x86_objects "${object}")
-  endforeach()
-  add_custom_target(openh264_x86_asm
-    DEPENDS ${openh264_x86_objects}
-    SOURCES ${openh264_x86_sources} codec/common/x86/asm_inc.asm
+  openh264_add_assembly(openh264_common ${openh264_x86_sources})
+endif()
+if(openh264_external_objects)
+  add_custom_target(${openh264_asm_target}
+    DEPENDS ${openh264_external_objects}
+    SOURCES ${openh264_external_sources} ${openh264_asm_dependencies}
   )
-  list(APPEND openh264_library_sources ${openh264_x86_objects})
+  list(APPEND openh264_library_sources ${openh264_external_objects})
 endif()
 
 add_library(openh264_static STATIC ${openh264_library_sources})
 add_library(openh264_shared SHARED ${openh264_library_sources})
 add_library(OpenH264::static ALIAS openh264_static)
 add_library(OpenH264::shared ALIAS openh264_shared)
-if(CMAKE_OSX_ARCHITECTURES STREQUAL "x86_64")
-  add_dependencies(openh264_static openh264_x86_asm)
-  add_dependencies(openh264_shared openh264_x86_asm)
+if(openh264_external_objects)
+  add_dependencies(openh264_static ${openh264_asm_target})
+  add_dependencies(openh264_shared ${openh264_asm_target})
 endif()
 
 function(openh264_configure_target target)
@@ -268,9 +229,13 @@ function(openh264_configure_target target)
   )
   target_compile_features(${target} PRIVATE cxx_std_17)
   target_compile_definitions(${target} PRIVATE ${openh264_arch_definitions})
-  target_compile_options(${target} PRIVATE
-    "$<$<COMPILE_LANGUAGE:CXX>:-Wall;-fstack-protector-all;-stdlib=libc++>"
-  )
+  if(MSVC)
+    target_compile_options(${target} PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:/W3;/EHsc>")
+  else()
+    target_compile_options(${target} PRIVATE
+      "$<$<COMPILE_LANGUAGE:CXX>:-Wall;-fstack-protector-all;-stdlib=libc++>"
+    )
+  endif()
   target_link_libraries(${target} PRIVATE Threads::Threads)
   set_target_properties(${target} PROPERTIES
     POSITION_INDEPENDENT_CODE ON
@@ -294,20 +259,34 @@ foreach(kind IN ITEMS static shared)
     LINKER_LANGUAGE CXX
   )
 endforeach()
-target_link_libraries(openh264_static INTERFACE "$<$<LINK_LANGUAGE:C>:c++>")
-set_target_properties(openh264_shared PROPERTIES
-  VERSION "${PROJECT_VERSION}"
-  SOVERSION 8
-  MACHO_CURRENT_VERSION "${PROJECT_VERSION}"
-  MACHO_COMPATIBILITY_VERSION "${PROJECT_VERSION}"
-  MACOSX_RPATH ON
-  INSTALL_NAME_DIR "@rpath"
-)
+if(WIN32)
+  target_sources(openh264_shared PRIVATE openh264.def openh264.rc)
+  set_target_properties(openh264_shared PROPERTIES
+    ARCHIVE_OUTPUT_NAME openh264_dll
+    WINDOWS_EXPORT_ALL_SYMBOLS OFF
+  )
+else()
+  target_link_libraries(openh264_static INTERFACE "$<$<LINK_LANGUAGE:C>:c++>")
+  set_target_properties(openh264_shared PROPERTIES
+    VERSION "${PROJECT_VERSION}"
+    SOVERSION 8
+    MACHO_CURRENT_VERSION "${PROJECT_VERSION}"
+    MACHO_COMPATIBILITY_VERSION "${PROJECT_VERSION}"
+    MACOSX_RPATH ON
+    INSTALL_NAME_DIR "@rpath"
+  )
+endif()
 
 install(TARGETS openh264_static openh264_shared EXPORT OpenH264Targets
   ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}"
   LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+  RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
 )
+if(MSVC)
+  install(FILES "$<TARGET_PDB_FILE:openh264_shared>"
+    DESTINATION "${CMAKE_INSTALL_BINDIR}" CONFIGURATIONS Debug RelWithDebInfo
+  )
+endif()
 install(FILES
   codec/api/wels/codec_api.h
   codec/api/wels/codec_app_def.h
@@ -343,6 +322,16 @@ foreach(dir IN ITEMS LIBDIR INCLUDEDIR)
     set(OPENH264_PC_${dir} "\${prefix}/${CMAKE_INSTALL_${dir}}")
   endif()
 endforeach()
+set(OPENH264_PC_LIBRARY openh264)
+set(OPENH264_PC_LIBS_PRIVATE "-lc++ ${CMAKE_THREAD_LIBS_INIT}")
+if(WIN32)
+  set(OPENH264_PC_LIBS_PRIVATE "")
+  configure_file(cmake/openh264.pc.in "${CMAKE_CURRENT_BINARY_DIR}/openh264-static.pc" @ONLY)
+  install(FILES "${CMAKE_CURRENT_BINARY_DIR}/openh264-static.pc"
+    DESTINATION "${CMAKE_INSTALL_LIBDIR}/pkgconfig"
+  )
+  set(OPENH264_PC_LIBRARY openh264_dll)
+endif()
 configure_file(cmake/openh264.pc.in "${CMAKE_CURRENT_BINARY_DIR}/openh264.pc" @ONLY)
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/openh264.pc"
   DESTINATION "${CMAKE_INSTALL_LIBDIR}/pkgconfig"
@@ -364,14 +353,19 @@ if(OPENH264_BUILD_CONSOLE)
     codec/console/dec/src/d3d9_utils.cpp
   )
   target_include_directories(h264dec PRIVATE codec/console/dec/inc)
+  if(WIN32)
+    target_link_libraries(h264dec PRIVATE user32 gdi32)
+  endif()
   foreach(target IN ITEMS h264enc h264dec)
     openh264_configure_target(${target})
     target_link_libraries(${target} PRIVATE OpenH264::static openh264_console_common)
     set_target_properties(${target} PROPERTIES
       XCODE_GENERATE_SCHEME TRUE
       XCODE_SCHEME_WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+      VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
     )
   endforeach()
+  set_property(DIRECTORY PROPERTY VS_STARTUP_PROJECT h264enc)
   install(TARGETS h264enc h264dec RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
 endif()
 
