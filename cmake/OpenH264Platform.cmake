@@ -54,12 +54,20 @@ if(openh264_arch STREQUAL "arm64")
   set(openh264_arch_definitions HAVE_NEON_AARCH64)
   set(openh264_asm_include_dir codec/common/arm64)
   if(WIN32)
+    get_filename_component(openh264_compiler_dir "${CMAKE_CXX_COMPILER}" DIRECTORY)
+    set(openh264_clang_hints "$ENV{ProgramFiles}/LLVM/bin" "${openh264_compiler_dir}")
+    string(REGEX REPLACE ",.*$" "" openh264_vs_root "${CMAKE_GENERATOR_INSTANCE}")
+    foreach(root IN ITEMS "${openh264_vs_root}" "$ENV{VSINSTALLDIR}")
+      if(IS_ABSOLUTE "${root}")
+        list(APPEND openh264_clang_hints
+          "${root}/VC/Tools/Llvm/ARM64/bin"
+          "${root}/VC/Tools/Llvm/x64/bin"
+          "${root}/VC/Tools/Llvm/bin"
+        )
+      endif()
+    endforeach()
     find_program(OPENH264_CLANG_EXECUTABLE NAMES clang
-      HINTS
-        "$ENV{ProgramFiles}/LLVM/bin"
-        "${CMAKE_VS_INSTALLATION_PATH}/VC/Tools/Llvm/ARM64/bin"
-        "${CMAKE_VS_INSTALLATION_PATH}/VC/Tools/Llvm/x64/bin"
-        "${CMAKE_VS_INSTALLATION_PATH}/VC/Tools/Llvm/bin"
+      HINTS ${openh264_clang_hints}
       DOC "Clang assembler driver for Windows ARM64" REQUIRED
     )
     set(openh264_assembler "${OPENH264_CLANG_EXECUTABLE}")
