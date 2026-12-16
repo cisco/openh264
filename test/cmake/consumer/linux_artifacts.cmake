@@ -1,3 +1,5 @@
+cmake_minimum_required(VERSION 3.20)
+
 foreach(required IN ITEMS READELF NM ARCH SHARED STATIC C_SHARED CPP_SHARED PC_SHARED
     C_STATIC CPP_STATIC PC_STATIC)
   if(NOT DEFINED ${required} OR "${${required}}" STREQUAL "")
