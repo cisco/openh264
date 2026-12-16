@@ -48,6 +48,7 @@ endif
 OBJS += $(DECODER_OBJSARM)
 
 DECODER_ASM_ARM64_SRCS=\
+	$(DECODER_SRCDIR)/core/arm64/au_parser_aarch64_neon.S\
 	$(DECODER_SRCDIR)/core/arm64/block_add_aarch64_neon.S\
 	$(DECODER_SRCDIR)/core/arm64/intra_pred_aarch64_neon.S\
 
