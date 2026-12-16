@@ -11,7 +11,12 @@ foreach(kind IN ITEMS static shared)
   add_test(NAME consumer_cpp_${kind} COMMAND consumer_cpp_${kind})
 
   add_executable(consumer_c_${kind} api_smoke.c)
-  set_target_properties(consumer_c_${kind} PROPERTIES LINKER_LANGUAGE C)
+  if(ANDROID AND kind STREQUAL "static" AND CMAKE_ANDROID_STL_TYPE STREQUAL "c++_static")
+    # The NDK's -static-libstdc++ is honored by clang++, not the C driver.
+    set_target_properties(consumer_c_${kind} PROPERTIES LINKER_LANGUAGE CXX)
+  else()
+    set_target_properties(consumer_c_${kind} PROPERTIES LINKER_LANGUAGE C)
+  endif()
   target_link_libraries(consumer_c_${kind} PRIVATE OpenH264::${kind})
   add_test(NAME consumer_c_${kind} COMMAND consumer_c_${kind})
 endforeach()
@@ -108,7 +113,7 @@ elseif(APPLE)
       "-DCPP_STATIC=$<TARGET_FILE:consumer_cpp_static>"
       -P "${CMAKE_CURRENT_SOURCE_DIR}/macos_artifacts.cmake"
   )
-elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+elseif(CMAKE_SYSTEM_NAME MATCHES "^(Linux|Android)$")
   find_package(PkgConfig REQUIRED)
   pkg_check_modules(OPENH264_PC REQUIRED IMPORTED_TARGET openh264)
   add_executable(consumer_pc_shared api_smoke.c)
@@ -125,10 +130,28 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   foreach(kind IN ITEMS static shared)
     add_test(NAME consumer_pc_${kind} COMMAND consumer_pc_${kind})
   endforeach()
-  find_program(OPENH264_READELF NAMES readelf REQUIRED)
-  find_program(OPENH264_NM NAMES nm REQUIRED)
+  if(ANDROID)
+    get_filename_component(ndk_bin "${CMAKE_CXX_COMPILER}" DIRECTORY)
+    find_program(OPENH264_READELF NAMES llvm-readelf HINTS "${ndk_bin}" NO_DEFAULT_PATH REQUIRED)
+    find_program(OPENH264_NM NAMES llvm-nm HINTS "${ndk_bin}" NO_DEFAULT_PATH REQUIRED)
+    if(CMAKE_ANDROID_ARCH_ABI STREQUAL "armeabi-v7a")
+      set(OPENH264_EXPECTED_ARCH arm32)
+    elseif(CMAKE_ANDROID_ARCH_ABI STREQUAL "arm64-v8a")
+      set(OPENH264_EXPECTED_ARCH arm64)
+    else()
+      set(OPENH264_EXPECTED_ARCH "${CMAKE_ANDROID_ARCH_ABI}")
+    endif()
+    set(artifact_platform android)
+    set(artifact_arguments "-DSTL=${CMAKE_ANDROID_STL_TYPE}"
+      "-DBUILD_DIR=${OPENH264_ANDROID_BUILD_DIR}")
+  else()
+    find_program(OPENH264_READELF NAMES readelf REQUIRED)
+    find_program(OPENH264_NM NAMES nm REQUIRED)
+    set(artifact_platform linux)
+    set(artifact_arguments)
+  endif()
   if(NOT OPENH264_EXPECTED_ARCH MATCHES "^(x86_64|x86|arm64|arm32)$")
-    message(FATAL_ERROR "Set OPENH264_EXPECTED_ARCH to x86_64, x86, arm64, or arm32 for Linux artifact tests.")
+    message(FATAL_ERROR "Set OPENH264_EXPECTED_ARCH to x86_64, x86, arm64, or arm32 for ELF artifact tests.")
   endif()
   if(OPENH264_EXPECTED_ARCH STREQUAL "arm32")
     add_executable(consumer_arm32_neon arm32_neon.cpp)
@@ -136,7 +159,7 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_link_libraries(consumer_arm32_neon PRIVATE OpenH264::static)
     add_test(NAME consumer_arm32_neon COMMAND consumer_arm32_neon)
   endif()
-  add_test(NAME linux_library_artifacts
+  add_test(NAME ${artifact_platform}_library_artifacts
     COMMAND "${CMAKE_COMMAND}"
       "-DREADELF=${OPENH264_READELF}" "-DNM=${OPENH264_NM}"
       "-DARCH=${OPENH264_EXPECTED_ARCH}"
@@ -148,6 +171,7 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
       "-DC_STATIC=$<TARGET_FILE:consumer_c_static>"
       "-DCPP_STATIC=$<TARGET_FILE:consumer_cpp_static>"
       "-DPC_STATIC=$<TARGET_FILE:consumer_pc_static>"
-      -P "${CMAKE_CURRENT_SOURCE_DIR}/linux_artifacts.cmake"
+      ${artifact_arguments}
+      -P "${CMAKE_CURRENT_SOURCE_DIR}/${artifact_platform}_artifacts.cmake"
   )
 endif()
