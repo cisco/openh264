@@ -341,6 +341,9 @@ elseif(APPLE)
     set_target_properties(openh264_shared PROPERTIES
       FRAMEWORK TRUE
       MACOSX_FRAMEWORK_IDENTIFIER org.openh264.openh264
+      MACOSX_FRAMEWORK_BUNDLE_NAME openh264
+      MACOSX_FRAMEWORK_BUNDLE_VERSION "${PROJECT_VERSION}"
+      MACOSX_FRAMEWORK_SHORT_VERSION_STRING "${PROJECT_VERSION}"
       PUBLIC_HEADER "${openh264_public_headers}"
     )
     target_sources(openh264_shared PRIVATE ${openh264_public_headers})
