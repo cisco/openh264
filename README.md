@@ -271,7 +271,7 @@ The two CTest smoke tests exercise encoding and decoding through the static and
 shared libraries without downloading test dependencies. A console round-trip
 test also checks the original tools against a sample YUV file. For a library-only
 build, set `-DBUILD_TESTING=OFF`, `-DOPENH264_BUILD_CONSOLE=OFF`, and
-`-DOPENH264_BUILD_UNIT_TESTS=OFF`. The GMP plugin, iOS, and universal binaries
+`-DOPENH264_BUILD_UNIT_TESTS=OFF`. The GMP plugin and single-build universal binaries
 are not part of this CMake build.
 
 ### Original console tools and GoogleTest unit tests
@@ -559,6 +559,64 @@ No emulator is needed just to compile/install; it is required to run ARM binarie
 on a non-ARM32 host. Console round-trip tests, smoke tests and GoogleTest discovery
 use `CMAKE_CROSSCOMPILING_EMULATOR`. QEMU verification is not ARM32 hardware or
 performance validation; its view of `/proc/cpuinfo` can differ from a real device.
+
+Using CMake on iOS
+------------------
+
+Modern iOS device ARM64 and simulator ARM64/x86_64 builds require full Xcode,
+the corresponding SDK, and CMake 3.20 or newer. Use a separate build and install
+directory for each SDK/architecture. An ARM64 simulator library cannot be used
+as an ARM64 device library. ARM32, Catalyst, and multi-architecture builds in a
+single directory are not supported. ARM64 keeps NEON enabled; x86_64 simulator
+builds require NASM.
+
+From the source directory, build device libraries without a signing identity:
+
+``` shell
+cmake -S . -B ../cmake-ios-device -G Xcode \
+  -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphoneos \
+  -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
+  -DCMAKE_INSTALL_PREFIX="$PWD/../install-ios-device"
+cmake --build ../cmake-ios-device --config Release --parallel 4
+cmake --install ../cmake-ios-device --config Release
+```
+
+For the simulator:
+
+``` shell
+cmake -S . -B ../cmake-ios-simulator-arm64 -G Xcode \
+  -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphonesimulator \
+  -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
+  -DCMAKE_INSTALL_PREFIX="$PWD/../install-ios-simulator-arm64"
+cmake --build ../cmake-ios-simulator-arm64 --config Debug --parallel 4
+cmake --install ../cmake-ios-simulator-arm64 --config Debug
+```
+
+Use `x86_64` and separate directories for an Intel simulator. Choose a deployment
+target supported by your installed SDK. Do not switch a configured build tree
+between device and simulator SDKs. Unix Makefiles can also build the libraries.
+
+Installation provides:
+
+- `lib/libopenh264.a`, selected by `OpenH264::static`.
+- `lib/openh264.framework`, a dynamic framework selected by `OpenH264::shared`,
+  with public headers and an `@rpath` framework install name.
+- `include/wels/` headers, CMake package exports, and pkg-config metadata.
+  `openh264.pc` selects the framework; `openh264-static.pc` selects the archive
+  (use `pkg-config --static` for its C++ runtime dependencies).
+
+This is a library-only build. `OPENH264_BUILD_CONSOLE`, `BUILD_TESTING`, and
+`OPENH264_BUILD_UNIT_TESTS` default to `OFF` on iOS and must remain off: the
+upstream console/UT entry points require an application harness rather than
+desktop executables. Use an iOS app to call and test the installed library.
+Frameworks are built unsigned; the consuming application must embed and sign
+the dynamic framework for device deployment. Building a device library does
+not validate execution on an actual device.
+
+For distribution, package separately built device and simulator libraries with
+`xcodebuild -create-xcframework`, passing each archive and its installed headers
+(or each dynamic framework). This packaging step is separate from the CMake
+build; do not combine device and simulator slices with `lipo`.
 
 Using the Source
 ----------------
