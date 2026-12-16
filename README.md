@@ -350,10 +350,11 @@ does not itself force a linker to select the static library over a shared one.
 Using CMake on Windows
 ---------------------
 
-The native Windows build targets x64, x86 (`Win32` in Visual Studio), and ARM64.
-It requires CMake 3.25 or newer, a Windows SDK, and MSVC or clang-cl. macOS still
-requires only CMake 3.20. ARM32, ARM64EC, and MinGW are not supported by this
-CMake build.
+The native Windows build targets x64, x86 (`Win32` in Visual Studio), and ARM64
+with MSVC or clang-cl and a Windows SDK. MinGW-w64 GCC is also supported for
+x64 and x86, using its own Windows headers and runtime libraries. Windows
+requires CMake 3.25 or newer; macOS still requires only CMake 3.20.
+ARM32, ARM64EC, and LLVM-MinGW are not supported by this CMake build.
 
 - x64 and x86 require NASM on `PATH`, or set `OPENH264_NASM_EXECUTABLE`.
   The upstream assembly is built as `win64` or `win32`, with the corresponding
@@ -385,7 +386,7 @@ The library targets and console/UT switches are the same as on macOS.
 For a library-only build, set `BUILD_TESTING`, `OPENH264_BUILD_CONSOLE`, and
 `OPENH264_BUILD_UNIT_TESTS` to `OFF`. Debug and Release both keep assembly enabled.
 
-| Installed artifact | Purpose |
+| Installed MSVC/clang-cl artifact | Purpose |
 | --- | --- |
 | `lib/openh264.lib` | Static library |
 | `bin/openh264.dll` | Shared library with the original public exports and version resource |
@@ -409,6 +410,57 @@ For Visual Studio debugging, select `h264enc`, `h264dec`, or `codec_unittest` as
 the startup project and provide console arguments or a `--gtest_filter`.
 The console and UT debugger working directory is the source directory so
 `res/` and `testbin/` resolve correctly.
+
+### MinGW-w64 GCC
+
+CMake detects `MINGW` from the compiler's Windows GNU ABI. The target architecture
+is checked using compiler predefined macros, not the host processor or generator
+name. NASM uses the same upstream Win32/Win64 assembly rules as the MSVC build.
+GNU builds do not receive MSVC flags or Apple's `-stdlib=libc++`.
+
+For x64, use an MSYS2 **UCRT64** terminal:
+
+``` shell
+pacman -S --needed git nasm mingw-w64-ucrt-x86_64-gcc \
+  mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja \
+  mingw-w64-ucrt-x86_64-pkgconf
+
+# Obtain the test dependency if gtest is not already present.
+git clone --depth 1 --branch v1.15.2 https://github.com/google/googletest.git gtest
+
+cmake -S . -B ../cmake-mingw-x64 -G Ninja \
+  -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ \
+  -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DOPENH264_BUILD_UNIT_TESTS=ON \
+  -DCMAKE_INSTALL_PREFIX="$PWD/../install-mingw-x64"
+cmake --build ../cmake-mingw-x64 --parallel 4
+ctest --test-dir ../cmake-mingw-x64 --output-on-failure
+cmake --install ../cmake-mingw-x64
+```
+
+For x86, use the **MINGW32** environment and its `mingw-w64-i686-gcc` and
+`mingw-w64-i686-pkgconf` packages. MSYS2 considers MINGW32 a legacy environment.
+CMake and Ninja are host tools and can be 64-bit even when the target compiler
+is 32-bit. For example, use `/ucrt64/bin/cmake` and `/ucrt64/bin/ninja.exe` with
+explicit compiler paths such as `/mingw32/bin/gcc.exe` and `/mingw32/bin/g++.exe`.
+Use separate build/install directories for each architecture and CRT.
+
+| Installed MinGW artifact | Purpose |
+| --- | --- |
+| `lib/libopenh264.a` | Static implementation library |
+| `bin/libopenh264.dll` | Shared implementation library |
+| `lib/libopenh264_dll.dll.a` | DLL import archive, distinct from the static archive |
+| `bin/h264enc.exe`, `bin/h264dec.exe` | Original console tools |
+
+The exported CMake targets work with C-only as well as C++ consumers. The
+`openh264-static.pc` metadata includes the GCC C++ runtime and thread dependencies
+for `pkg-config --static --libs openh264-static`; `openh264.pc` selects the DLL
+import archive. Debug information uses the GNU toolchain's format rather than PDB.
+
+MinGW binaries may also require toolchain runtime DLLs such as `libstdc++-6.dll`,
+`libgcc_s_*-1.dll`, and `libwinpthread-1.dll`. Keep the matching toolchain `bin/`
+directory on `PATH` when running tests, or deploy the required runtimes with
+your application. These third-party runtime DLLs are not bundled by this project.
+UCRT64, MINGW32, and MSVC objects/static libraries must not be mixed.
 
 ### Windows validation
 
