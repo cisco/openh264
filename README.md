@@ -715,8 +715,10 @@ builds/runs independent C, C++ and pkg-config consumers in both link modes.
 ARMv7 additionally executes an original NEON assembly routine directly.
 
 Runtime checks use digest-pinned cross-rs containers containing Android/Bionic
-userspace and QEMU user-mode CPU emulation. They execute the NDK-built Android
-ELF files, not host/glibc substitutes. This is not a complete Android system
+userspace. ARM64 and Intel targets execute natively on matching Linux runners;
+ARMv7 uses QEMU user-mode emulation. Each program gets a fresh container/PID
+namespace. They execute the NDK-built Android ELF files with their Android
+linker and Bionic, not host/glibc substitutes. This is not a complete Android system
 emulator, JNI/Java integration, physical-device or performance coverage; the
 same test bundle can also run through `adb` on a matching Android runtime.
 Containers have no network access while executing tests, and use the matching

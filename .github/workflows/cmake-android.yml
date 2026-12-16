@@ -29,10 +29,10 @@ concurrency:
 
 jobs:
   android:
-    name: ${{ matrix.abi }}-${{ matrix.configuration }}-${{ matrix.stl }}
+    name: build-${{ matrix.abi }}-${{ matrix.configuration }}-${{ matrix.stl }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
-    strategy:
+    timeout-minutes: 40
+    strategy: &android-strategy
       fail-fast: false
       max-parallel: 4
       matrix:
@@ -41,26 +41,21 @@ jobs:
         stl: [c++_shared]
         include:
           - abi: armeabi-v7a
-            qemu: qemu-arm
-            cpu: cortex-a15
+            runner: ubuntu-24.04
             image: ghcr.io/cross-rs/armv7-linux-androideabi@sha256:cb2eaa9fbb820e0671103480ad2d822c2c6b6333da1c63bf21a55946bd52977d
           - abi: arm64-v8a
-            qemu: qemu-aarch64
-            cpu: max
+            runner: ubuntu-24.04-arm
             image: ghcr.io/cross-rs/aarch64-linux-android@sha256:779920433ff9b1b2d50b98cdc9e4a397d541ffc184c5f704d73d761c5d4b43dc
           - abi: x86
-            qemu: qemu-i386
-            cpu: max
+            runner: ubuntu-24.04
             image: ghcr.io/cross-rs/i686-linux-android@sha256:46d85e7f2c8bd6e7232884d90d918defaa4a748450e5f9bd84305595f0d79738
           - abi: x86_64
-            qemu: qemu-x86_64
-            cpu: max
+            runner: ubuntu-24.04
             image: ghcr.io/cross-rs/x86_64-linux-android@sha256:5de541c238fba1b4913597f75a52b314d74c8f065a0d9af53372dd7ece90705e
           - abi: x86_64
+            runner: ubuntu-24.04
             configuration: Release
             stl: c++_static
-            qemu: qemu-x86_64
-            cpu: max
             image: ghcr.io/cross-rs/x86_64-linux-android@sha256:5de541c238fba1b4913597f75a52b314d74c8f065a0d9af53372dd7ece90705e
     defaults:
       run:
@@ -70,9 +65,6 @@ jobs:
       CONFIGURATION: ${{ matrix.configuration }}
       STL: ${{ matrix.stl }}
       ANDROID_NDK_VERSION: 28.2.13676358
-      RUNTIME_IMAGE: ${{ matrix.image }}
-      QEMU: ${{ matrix.qemu }}
-      QEMU_CPU: ${{ matrix.cpu }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -97,17 +89,6 @@ jobs:
           echo "NDK=$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION" >> "$GITHUB_ENV"
       - name: Obtain upstream test dependency
         run: git clone --depth 1 --branch v1.15.2 https://github.com/google/googletest.git gtest
-      - name: Prepare restricted Android runtime syscall profile
-        run: |
-          curl --fail --location --retry 3 \
-            https://raw.githubusercontent.com/moby/profiles/8c7b0d245fcc96dcb12ded02e1c2a976933cda90/seccomp/default.json \
-            -o "$RUNNER_TEMP/docker-seccomp.json"
-          echo "3320527d4568265ac97a077609b1bfd4cfd0d789eeb9239b7e094b1526675406  $RUNNER_TEMP/docker-seccomp.json" | sha256sum -c -
-          # QEMU sign-extends 32-bit Bionic's read-only personality(0xffffffff) query.
-          # Linux truncates this syscall argument to unsigned int; no state-changing call is added.
-          jq '.syscalls += [{"names":["personality"],"action":"SCMP_ACT_ALLOW",
-            "args":[{"index":0,"value":4294967295,"valueTwo":4294967295,"op":"SCMP_CMP_MASKED_EQ"}]}]' \
-            "$RUNNER_TEMP/docker-seccomp.json" > "$RUNNER_TEMP/android-seccomp.json"
       - name: Configure all static and shared targets
         run: |
           cmake -S . -B "$RUNNER_TEMP/android-build" -G Ninja \
@@ -136,7 +117,7 @@ jobs:
           cmake --build "$RUNNER_TEMP/android-consumer" --parallel 4
           ctest --test-dir "$RUNNER_TEMP/android-consumer" -R '^android_library_artifacts$' \
             --output-on-failure --no-tests=error
-      - name: Stage installed consumers and verify Android runtime
+      - name: Stage installed consumers for Android runtime tests
         run: |
           bundle="$RUNNER_TEMP/android-build/android-tests/$CONFIGURATION"
           cp "$RUNNER_TEMP/OpenH264 install/lib/libopenh264.so" "$bundle/lib/"
@@ -150,43 +131,16 @@ jobs:
           if [[ "$ABI" == armeabi-v7a ]]; then
             cp "$RUNNER_TEMP/android-consumer/consumer_arm32_neon" "$bundle/bin/"
           fi
-          docker pull "$RUNTIME_IMAGE"
-          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
-            --security-opt "seccomp=$RUNNER_TEMP/android-seccomp.json" \
-            "$RUNTIME_IMAGE" sh -c 'echo "Android/Bionic SDK: $CROSS_ANDROID_SDK"; test -x /system/bin/linker -o -x /system/bin/linker64'
-      - name: Run every enabled UT, original console and smoke in both link modes
-        run: |
-          bundle="$RUNNER_TEMP/android-build/android-tests/$CONFIGURATION"
-          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
-            --security-opt "seccomp=$RUNNER_TEMP/android-seccomp.json" \
-            --user "$(id -u):$(id -g)" -v "$bundle:/work" -w /work \
-            "$RUNTIME_IMAGE" sh /work/run-tests.sh "$QEMU" -cpu "$QEMU_CPU" \
-            2>&1 | tee "$RUNNER_TEMP/android-tests.log"
-      - name: Run all installed consumers with Android Bionic
-        run: |
-          bundle="$RUNNER_TEMP/android-build/android-tests/$CONFIGURATION"
-          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
-            --security-opt "seccomp=$RUNNER_TEMP/android-seccomp.json" \
-            --user "$(id -u):$(id -g)" -v "$bundle:/work" -w /work \
-            -e LD_LIBRARY_PATH=/work/lib -e QEMU -e QEMU_CPU -e ABI \
-            "$RUNTIME_IMAGE" sh -ec '
-              for program in consumer_c_static consumer_cpp_static consumer_pc_static \
-                  consumer_c_shared consumer_cpp_shared consumer_pc_shared; do
-                "$QEMU" -cpu "$QEMU_CPU" "bin/$program"
-              done
-              if [ "$ABI" = armeabi-v7a ]; then
-                "$QEMU" -cpu "$QEMU_CPU" bin/consumer_arm32_neon
-              fi'
+          tar -czf "$RUNNER_TEMP/openh264-tests.tar.gz" -C "$bundle" .
       - name: Package installed artifacts
         run: tar -czf "$RUNNER_TEMP/openh264-android.tar.gz" -C "$RUNNER_TEMP/OpenH264 install" .
-      - name: Upload installed libraries and full UT results
+      - name: Upload installed libraries and runnable test bundle
         uses: actions/upload-artifact@v4
         with:
           name: openh264-android-${{ matrix.abi }}-${{ matrix.configuration }}-${{ matrix.stl }}
           path: |
             ${{ runner.temp }}/openh264-android.tar.gz
-            ${{ runner.temp }}/android-build/android-tests/${{ matrix.configuration }}/ut-*.xml
-            ${{ runner.temp }}/android-tests.log
+            ${{ runner.temp }}/openh264-tests.tar.gz
           if-no-files-found: error
       - name: Upload failure diagnostics
         if: failure()
@@ -198,4 +152,63 @@ jobs:
             ${{ runner.temp }}/android-build/android-tests/${{ matrix.configuration }}/ut-*.xml
             ${{ runner.temp }}/android-consumer/CMakeFiles/CMakeConfigureLog.yaml
             ${{ runner.temp }}/android-consumer/Testing/Temporary
+
+  runtime:
+    needs: android
+    name: test-${{ matrix.abi }}-${{ matrix.configuration }}-${{ matrix.stl }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 180
+    strategy: *android-strategy
+    defaults:
+      run:
+        shell: bash
+    env:
+      ABI: ${{ matrix.abi }}
+      RUNTIME_IMAGE: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: openh264-android-${{ matrix.abi }}-${{ matrix.configuration }}-${{ matrix.stl }}
+          path: ${{ runner.temp }}/android-artifacts
+      - name: Prepare Android/Bionic runtime and restricted syscall profile
+        run: |
+          mkdir "$RUNNER_TEMP/android-tests"
+          tar -xzf "$RUNNER_TEMP/android-artifacts/openh264-tests.tar.gz" -C "$RUNNER_TEMP/android-tests"
+          curl --fail --location --retry 3 \
+            https://raw.githubusercontent.com/moby/profiles/8c7b0d245fcc96dcb12ded02e1c2a976933cda90/seccomp/default.json \
+            -o "$RUNNER_TEMP/docker-seccomp.json"
+          echo "3320527d4568265ac97a077609b1bfd4cfd0d789eeb9239b7e094b1526675406  $RUNNER_TEMP/docker-seccomp.json" | sha256sum -c -
+          # QEMU sign-extends Bionic's read-only personality query; Linux uses its low 32 bits.
+          jq '.syscalls += [{"names":["personality"],"action":"SCMP_ACT_ALLOW",
+            "args":[{"index":0,"value":4294967295,"valueTwo":4294967295,"op":"SCMP_CMP_MASKED_EQ"}]}]' \
+            "$RUNNER_TEMP/docker-seccomp.json" > "$RUNNER_TEMP/android-seccomp.json"
+          docker pull --platform linux/amd64 "$RUNTIME_IMAGE"
+          docker image inspect "$RUNTIME_IMAGE" --format '{{range .Config.Env}}{{println .}}{{end}}' \
+            | grep -Fx 'CROSS_ANDROID_SDK=28'
+      - name: Run full enabled UT, original console and smoke in both link modes
+        run: |
+          sh "$RUNNER_TEMP/android-tests/run-tests.sh" \
+            bash "$GITHUB_WORKSPACE/test/cmake/android/run-container.sh" \
+            2>&1 | tee "$RUNNER_TEMP/android-tests.log"
+      - name: Run every installed consumer with Android Bionic
+        run: |
+          cd "$RUNNER_TEMP/android-tests"
+          for program in consumer_c_static consumer_cpp_static consumer_pc_static \
+              consumer_c_shared consumer_cpp_shared consumer_pc_shared; do
+            bash "$GITHUB_WORKSPACE/test/cmake/android/run-container.sh" "bin/$program"
+          done
+          if [[ "$ABI" == armeabi-v7a ]]; then
+            bash "$GITHUB_WORKSPACE/test/cmake/android/run-container.sh" bin/consumer_arm32_neon
+          fi
+      - name: Upload complete static and shared UT results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-test-results-${{ matrix.abi }}-${{ matrix.configuration }}-${{ matrix.stl }}
+          path: |
+            ${{ runner.temp }}/android-tests/ut-*.xml
             ${{ runner.temp }}/android-tests.log
+          if-no-files-found: warn
