@@ -388,7 +388,7 @@ WELS_EXTERN DyadicBilinearDownsamplerWidthx16_sse
 ;                     unsigned char* pSrc, const int iSrcStride,
 ;                     const int iSrcWidth, const int iSrcHeight );
 ;***********************************************************************
-WELS_EXTERN DyadicBilinearDownsamplerWidthx8_sse
+WELS_EXTERN_NOENDBR DyadicBilinearDownsamplerWidthx8_sse
 %ifdef X86_32
     push r6
     %assign push_num 1
@@ -634,7 +634,7 @@ WELS_EXTERN DyadicBilinearDownsamplerWidthx16_ssse3
 ;{
 ;**************************************************************************************************************
 
-WELS_EXTERN GeneralBilinearAccurateDownsampler_sse2
+WELS_EXTERN_NOENDBR GeneralBilinearAccurateDownsampler_sse2
     push    ebp
     push    esi
     push    edi
@@ -831,7 +831,7 @@ LAST_ROW_END:
 ;{
 ;**************************************************************************************************************
 
-WELS_EXTERN GeneralBilinearFastDownsampler_sse2
+WELS_EXTERN_NOENDBR GeneralBilinearFastDownsampler_sse2
     push    ebp
     push    esi
     push    edi
@@ -1019,7 +1019,7 @@ FAST_LAST_ROW_END:
 ;{
 ;**************************************************************************************************************
 
-WELS_EXTERN GeneralBilinearAccurateDownsampler_sse2
+WELS_EXTERN_NOENDBR GeneralBilinearAccurateDownsampler_sse2
     push    r12
     push    r13
     push    r14
@@ -1176,7 +1176,7 @@ LAST_ROW_END:
 ;{
 ;**************************************************************************************************************
 
-WELS_EXTERN GeneralBilinearFastDownsampler_sse2
+WELS_EXTERN_NOENDBR GeneralBilinearFastDownsampler_sse2
     push    r12
     push    r13
     push    r14
@@ -1329,7 +1329,7 @@ FAST_LAST_ROW_END:
 ;{
 ;**************************************************************************************************************
 
-WELS_EXTERN GeneralBilinearAccurateDownsampler_sse2
+WELS_EXTERN_NOENDBR GeneralBilinearAccurateDownsampler_sse2
     push    r12
     push    r13
     push    r14
@@ -1480,7 +1480,7 @@ LAST_ROW_END:
 ;{
 ;**************************************************************************************************************
 
-WELS_EXTERN GeneralBilinearFastDownsampler_sse2
+WELS_EXTERN_NOENDBR GeneralBilinearFastDownsampler_sse2
     push    r12
     push    r13
     push    r14
@@ -2726,7 +2726,7 @@ WELS_EXTERN DyadicBilinearQuarterDownsampler_sse4
 ;
 ;**************************************************************************************************************
 
-WELS_EXTERN GeneralBilinearFastDownsampler_ssse3
+WELS_EXTERN_NOENDBR GeneralBilinearFastDownsampler_ssse3
     %assign push_num 0
 %ifndef X86_32
     push            r12
@@ -3027,7 +3027,7 @@ WELS_EXTERN GeneralBilinearFastDownsampler_ssse3
 ;
 ;**************************************************************************************************************
 
-WELS_EXTERN GeneralBilinearAccurateDownsampler_sse41
+WELS_EXTERN_NOENDBR GeneralBilinearAccurateDownsampler_sse41
     %assign push_num 0
 %ifndef X86_32
     push            r12
@@ -3997,7 +3997,7 @@ WELS_EXTERN GeneralBilinearAccurateDownsampler_sse41
 ;
 ;**************************************************************************************************************
 
-WELS_EXTERN GeneralBilinearFastDownsampler_avx2
+WELS_EXTERN_NOENDBR GeneralBilinearFastDownsampler_avx2
     %assign push_num 0
 %ifndef X86_32
     push            r12
@@ -4339,7 +4339,7 @@ WELS_EXTERN GeneralBilinearFastDownsampler_avx2
 ;
 ;**************************************************************************************************************
 
-WELS_EXTERN GeneralBilinearAccurateDownsampler_avx2
+WELS_EXTERN_NOENDBR GeneralBilinearAccurateDownsampler_avx2
     %assign push_num 0
 %ifndef X86_32
     push            r12

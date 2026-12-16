@@ -50,7 +50,7 @@ SECTION .text
 ;***********************************************************************
 ;void WelsPrefetchZero_mmx(int8_t const*_A);
 ;***********************************************************************
-WELS_EXTERN WelsPrefetchZero_mmx
+WELS_EXTERN_NOENDBR WelsPrefetchZero_mmx
     %assign  push_num 0
     LOAD_1_PARA
     prefetchnta [r0]

@@ -390,7 +390,7 @@ SECTION .text
 ;                           uint8_t *pSrcB, int iSrcBStride,
 ;                           int iHeight );
 ;*******************************************************************************
-WELS_EXTERN PixelAvgWidthEq4_mmx
+WELS_EXTERN_NOENDBR PixelAvgWidthEq4_mmx
 
     %assign  push_num 0
     LOAD_7_PARA
@@ -530,7 +530,7 @@ ALIGN 32
 ;   void McCopyWidthEq8_mmx( uint8_t *pSrc, int iSrcStride,
 ;                            uint8_t *pDst, int iDstStride, int iHeight )
 ;*******************************************************************************
-WELS_EXTERN McCopyWidthEq8_mmx
+WELS_EXTERN_NOENDBR McCopyWidthEq8_mmx
     %assign  push_num 0
 %ifdef X86_32
     push            r5
@@ -568,7 +568,7 @@ WELS_EXTERN McCopyWidthEq8_mmx
     movq    [%1],   %2
     movhps  [%1+8], %2
 %endmacro
-WELS_EXTERN McCopyWidthEq16_sse2
+WELS_EXTERN_NOENDBR McCopyWidthEq16_sse2
     %assign  push_num 0
     LOAD_5_PARA
     SIGN_EXTENSION  r1, r1d
@@ -593,7 +593,7 @@ ALIGN 4
 ;*******************************************************************************
 ;   void McCopyWidthEq16_sse3( uint8_t *pSrc, int iSrcStride, uint8_t *pDst, int iDstStride, int iHeight )
 ;*******************************************************************************
-WELS_EXTERN McCopyWidthEq16_sse3
+WELS_EXTERN_NOENDBR McCopyWidthEq16_sse3
     %assign push_num 0
 %ifdef X86_32
     push            r5

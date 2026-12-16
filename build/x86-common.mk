@@ -28,6 +28,11 @@ ifneq ($(ARCH), x86_64)
 CFLAGS += -DX86_32_ASM
 endif
 ASM_ARCH = x86
+# Enable Control-flow Enforcement Technology (CET) support in the
+# assembly when the compiler has it enabled (e.g. -fcf-protection).
+ifneq ($(shell $(CXX) $(CFLAGS) $(CXXFLAGS) -dM -E -x c++ /dev/null 2>/dev/null | grep __CET__),)
+ASMFLAGS += -DHAVE_CET
+endif
 endif
 ASM = nasm
 ASMFLAGS += $(ASMFLAGS_PLATFORM)
