@@ -40,6 +40,14 @@ if(openh264_arch STREQUAL "arm64")
     codec/common/arm64/intra_pred_common_aarch64_neon.S
     codec/common/arm64/mc_aarch64_neon.S
   )
+elseif(openh264_arch STREQUAL "arm32")
+  openh264_add_assembly(openh264_common
+    codec/common/arm/copy_mb_neon.S
+    codec/common/arm/deblocking_neon.S
+    codec/common/arm/expand_picture_neon.S
+    codec/common/arm/intra_pred_common_neon.S
+    codec/common/arm/mc_neon.S
+  )
 endif()
 
 add_library(openh264_processing OBJECT
@@ -67,6 +75,13 @@ if(openh264_arch STREQUAL "arm64")
     codec/processing/src/arm64/down_sample_aarch64_neon.S
     codec/processing/src/arm64/pixel_sad_aarch64_neon.S
     codec/processing/src/arm64/vaa_calc_aarch64_neon.S
+  )
+elseif(openh264_arch STREQUAL "arm32")
+  openh264_add_assembly(openh264_processing
+    codec/processing/src/arm/adaptive_quantization.S
+    codec/processing/src/arm/down_sample_neon.S
+    codec/processing/src/arm/pixel_sad_neon.S
+    codec/processing/src/arm/vaa_calc_neon.S
   )
 endif()
 target_include_directories(openh264_processing PRIVATE
@@ -121,6 +136,15 @@ if(openh264_arch STREQUAL "arm64")
     codec/encoder/core/arm64/reconstruct_aarch64_neon.S
     codec/encoder/core/arm64/svc_motion_estimation_aarch64_neon.S
   )
+elseif(openh264_arch STREQUAL "arm32")
+  openh264_add_assembly(openh264_encoder
+    codec/encoder/core/arm/intra_pred_neon.S
+    codec/encoder/core/arm/intra_pred_sad_3_opt_neon.S
+    codec/encoder/core/arm/memory_neon.S
+    codec/encoder/core/arm/pixel_neon.S
+    codec/encoder/core/arm/reconstruct_neon.S
+    codec/encoder/core/arm/svc_motion_estimation.S
+  )
 endif()
 target_include_directories(openh264_encoder PRIVATE
   codec/encoder/core/inc
@@ -155,6 +179,11 @@ if(openh264_arch STREQUAL "arm64")
   openh264_add_assembly(openh264_decoder
     codec/decoder/core/arm64/block_add_aarch64_neon.S
     codec/decoder/core/arm64/intra_pred_aarch64_neon.S
+  )
+elseif(openh264_arch STREQUAL "arm32")
+  openh264_add_assembly(openh264_decoder
+    codec/decoder/core/arm/block_add_neon.S
+    codec/decoder/core/arm/intra_pred_neon.S
   )
 endif()
 target_include_directories(openh264_decoder PRIVATE
@@ -229,6 +258,9 @@ function(openh264_configure_target target)
   )
   target_compile_features(${target} PRIVATE cxx_std_17)
   target_compile_definitions(${target} PRIVATE ${openh264_arch_definitions})
+  if(openh264_arch STREQUAL "arm32")
+    target_compile_options(${target} PRIVATE -march=armv7-a -mfpu=neon)
+  endif()
   if(MSVC)
     target_compile_options(${target} PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:/W3;/EHsc>")
   elseif(MINGW)
@@ -413,6 +445,7 @@ if(BUILD_TESTING)
         "-DDECODER=$<TARGET_FILE:h264dec>"
         "-DINPUT=${CMAKE_CURRENT_SOURCE_DIR}/res/CiscoVT2people_160x96_6fps.yuv"
         "-DOUTPUT_DIR=${CMAKE_CURRENT_BINARY_DIR}/console-roundtrip/$<CONFIG>"
+        "-DEMULATOR=${CMAKE_CROSSCOMPILING_EMULATOR}"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/test/cmake/console_roundtrip.cmake"
     )
   endif()
