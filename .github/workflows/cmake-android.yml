@@ -82,12 +82,17 @@ jobs:
           cmake --version
           ninja --version
           pkg-config --version
-          if ! command -v nasm >/dev/null; then
+          if [[ "$ABI" == x86* ]] && ! command -v nasm >/dev/null; then
             sudo apt-get update -qq
             sudo apt-get install -y nasm
           fi
           if [[ ! -f "$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION/build/cmake/android.toolchain.cmake" ]]; then
-            sdkmanager "ndk;$ANDROID_NDK_VERSION"
+            sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+            if [[ ! -x "$sdkmanager" ]]; then
+              echo "Android SDK manager not found: $sdkmanager" >&2
+              exit 1
+            fi
+            "$sdkmanager" "ndk;$ANDROID_NDK_VERSION"
           fi
           echo "NDK=$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION" >> "$GITHUB_ENV"
       - name: Obtain upstream test dependency
