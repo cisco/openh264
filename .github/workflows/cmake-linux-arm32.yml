@@ -93,6 +93,7 @@ jobs:
             "-DCMAKE_TOOLCHAIN_FILE=$GITHUB_WORKSPACE/cmake/toolchains/linux-armv7-gnueabihf.cmake" \
             "-DCMAKE_C_COMPILER=$CC" "-DCMAKE_CXX_COMPILER=$CXX" \
             "-DCMAKE_CROSSCOMPILING_EMULATOR=$EMULATOR" "-DCMAKE_BUILD_TYPE=$CONFIGURATION" \
+            "-DCMAKE_FIND_ROOT_PATH=$RUNNER_TEMP/OpenH264 install" \
             "-DCMAKE_PREFIX_PATH=$RUNNER_TEMP/OpenH264 install" -DOPENH264_EXPECTED_ARCH=arm32
       - name: Verify installed runtime, NEON execution, and ELF ABI
         run: |
