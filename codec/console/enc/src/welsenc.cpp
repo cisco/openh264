@@ -789,7 +789,7 @@ int ProcessEncoding (ISVCEncoder* pPtrEnc, int argc, char** argv, bool bConfigFi
   fs.bEnableMultiBsFile = false;
 
   FillSpecificParameters (sSvcParam);
-  pSrcPic = new SSourcePicture;
+  pSrcPic = new SSourcePicture();
   if (pSrcPic == NULL) {
     iRet = 1;
     goto INSIDE_MEM_FREE;
