@@ -20,10 +20,10 @@ option(OPENH264_BUILD_CONSOLE "Build the upstream h264enc and h264dec tools" ${o
 option(OPENH264_BUILD_UNIT_TESTS "Build the upstream GoogleTest suite" OFF)
 option(BUILD_TESTING "Build the testing tree" ${openh264_desktop_tools_default})
 if(CMAKE_SYSTEM_NAME STREQUAL "iOS" AND
-   (OPENH264_BUILD_CONSOLE OR OPENH264_BUILD_UNIT_TESTS OR BUILD_TESTING))
+   (OPENH264_BUILD_UNIT_TESTS OR BUILD_TESTING))
   message(FATAL_ERROR
-    "iOS builds library targets only. Disable BUILD_TESTING, OPENH264_BUILD_CONSOLE "
-    "and OPENH264_BUILD_UNIT_TESTS; test the installed libraries in an iOS application.")
+    "Disable BUILD_TESTING and OPENH264_BUILD_UNIT_TESTS on iOS; "
+    "run the console applications or installed-library consumers in an iOS simulator.")
 endif()
 
 add_library(openh264_common OBJECT
@@ -451,14 +451,27 @@ if(OPENH264_BUILD_CONSOLE)
   foreach(target IN ITEMS h264enc h264dec)
     openh264_configure_target(${target})
     target_link_libraries(${target} PRIVATE OpenH264::static openh264_console_common)
-    set_target_properties(${target} PROPERTIES
-      XCODE_GENERATE_SCHEME TRUE
-      XCODE_SCHEME_WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-      VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-    )
+    if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
+      target_sources(${target} PRIVATE "cmake/ios/${target}_main.cpp")
+      set_target_properties(${target} PROPERTIES
+        MACOSX_BUNDLE TRUE
+        MACOSX_BUNDLE_GUI_IDENTIFIER "org.openh264.${target}"
+        MACOSX_BUNDLE_BUNDLE_NAME "${target}"
+        MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"
+        MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
+      )
+    else()
+      set_target_properties(${target} PROPERTIES
+        XCODE_SCHEME_WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+      )
+    endif()
   endforeach()
   set_property(DIRECTORY PROPERTY VS_STARTUP_PROJECT h264enc)
-  install(TARGETS h264enc h264dec RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+  install(TARGETS h264enc h264dec
+    RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
+    BUNDLE DESTINATION "${CMAKE_INSTALL_BINDIR}"
+  )
 endif()
 
 include(CTest)

@@ -605,13 +605,57 @@ Installation provides:
   `openh264.pc` selects the framework; `openh264-static.pc` selects the archive
   (use `pkg-config --static` for its C++ runtime dependencies).
 
-This is a library-only build. `OPENH264_BUILD_CONSOLE`, `BUILD_TESTING`, and
-`OPENH264_BUILD_UNIT_TESTS` default to `OFF` on iOS and must remain off: the
-upstream console/UT entry points require an application harness rather than
-desktop executables. Use an iOS app to call and test the installed library.
+The default build is library-only. `BUILD_TESTING` and
+`OPENH264_BUILD_UNIT_TESTS` must remain `OFF` on iOS; the desktop test suite
+has not been ported to an iOS application.
 Frameworks are built unsigned; the consuming application must embed and sign
 the dynamic framework for device deployment. Building a device library does
 not validate execution on an actual device.
+
+### Upstream iOS console tools
+
+Set `OPENH264_BUILD_CONSOLE=ON` to build the original encoder and decoder as
+unsigned, statically linked `h264enc.app` and `h264dec.app` bundles. Installation
+places them under `bin/`. Their small C++ entry points forward arguments and
+exit status to the upstream `EncMain` and `DecMain`; parameter parsing, config
+files, file I/O and codec logic are unchanged. These are headless console
+applications, not UIKit demos or camera applications.
+
+For example, enable them in the simulator build above:
+
+``` shell
+cmake -S . -B ../cmake-ios-simulator-arm64 -DOPENH264_BUILD_CONSOLE=ON
+cmake --build ../cmake-ios-simulator-arm64 --config Debug --parallel 4
+cmake --install ../cmake-ios-simulator-arm64 --config Debug
+```
+
+On a booted simulator matching the build architecture, ad-hoc sign both bundles
+and run their executables with `xcrun simctl spawn`. No paid developer account is
+needed. Use absolute input/config/output paths; outputs must be writable. For
+these simulator-spawned programs, paths can point to files on the host Mac.
+Config files containing relative paths still require the corresponding working
+directory, just as with the desktop tools.
+
+The existing console round-trip check can drive the simulator executables:
+
+``` shell
+prefix="$PWD/../install-ios-simulator-arm64"
+# Set UDID to the identifier of your booted, matching iOS simulator.
+codesign --force --sign - --timestamp=none "$prefix/bin/h264enc.app"
+codesign --force --sign - --timestamp=none "$prefix/bin/h264dec.app"
+cmake "-DENCODER=$prefix/bin/h264enc.app/h264enc" \
+  "-DDECODER=$prefix/bin/h264dec.app/h264dec" \
+  "-DINPUT=$PWD/res/CiscoVT2people_160x96_6fps.yuv" \
+  "-DOUTPUT_DIR=$PWD/../ios-console-output" \
+  "-DEMULATOR=/usr/bin/xcrun;simctl;spawn;${UDID:?Set UDID first}" \
+  -P test/cmake/console_roundtrip.cmake
+```
+
+This encodes and decodes four original 160x96 I420 resource frames and checks
+the bitstream is nonempty and the decoded output is exactly 92,160 bytes.
+Device builds provide the same console entry points, but are not directly
+launchable as interactive terminal tools on an iPhone: device execution needs
+signing/provisioning and an app integration supplying arguments and sandbox paths.
 
 For distribution, package separately built device and simulator libraries with
 `xcodebuild -create-xcframework`, passing each archive and its installed headers
