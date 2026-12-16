@@ -233,6 +233,10 @@ function(openh264_configure_target target)
     target_compile_options(${target} PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:/W3;/EHsc>")
   elseif(MINGW)
     target_compile_options(${target} PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:-Wall>")
+  elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_compile_options(${target} PRIVATE
+      "$<$<COMPILE_LANGUAGE:CXX>:-Wall;-fno-strict-aliasing;-fstack-protector-all>"
+    )
   else()
     target_compile_options(${target} PRIVATE
       "$<$<COMPILE_LANGUAGE:CXX>:-Wall;-fstack-protector-all;-stdlib=libc++>"
@@ -270,7 +274,7 @@ if(WIN32)
   if(MINGW)
     target_link_libraries(openh264_static INTERFACE "$<$<LINK_LANGUAGE:C>:stdc++>")
   endif()
-else()
+elseif(APPLE)
   target_link_libraries(openh264_static INTERFACE "$<$<LINK_LANGUAGE:C>:c++>")
   set_target_properties(openh264_shared PROPERTIES
     VERSION "${PROJECT_VERSION}"
@@ -280,6 +284,15 @@ else()
     MACOSX_RPATH ON
     INSTALL_NAME_DIR "@rpath"
   )
+else()
+  set_target_properties(openh264_shared PROPERTIES VERSION "${PROJECT_VERSION}" SOVERSION 8)
+  target_link_libraries(openh264_static INTERFACE "$<$<LINK_LANGUAGE:C>:stdc++>")
+  foreach(kind IN ITEMS static shared)
+    target_link_libraries(openh264_${kind} PRIVATE m)
+  endforeach()
+  # The upstream ELF32 NASM objects lack a GNU-stack note but require no executable stack.
+  target_link_options(openh264_static INTERFACE "LINKER:-z,noexecstack")
+  target_link_options(openh264_shared PRIVATE "LINKER:-z,noexecstack" "LINKER:-z,text")
 endif()
 
 install(TARGETS openh264_static openh264_shared EXPORT OpenH264Targets
@@ -329,6 +342,9 @@ foreach(dir IN ITEMS LIBDIR INCLUDEDIR)
 endforeach()
 set(OPENH264_PC_LIBRARY openh264)
 set(OPENH264_PC_LIBS_PRIVATE "-lc++ ${CMAKE_THREAD_LIBS_INIT}")
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  set(OPENH264_PC_LIBS_PRIVATE "-lstdc++ -lm -pthread -Wl,-z,noexecstack")
+endif()
 if(WIN32)
   if(MINGW)
     set(OPENH264_PC_LIBS_PRIVATE "-lstdc++ ${CMAKE_THREAD_LIBS_INIT}")
