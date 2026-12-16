@@ -45,7 +45,7 @@ BEGIN
             VALUE "FileDescription", "Cisco OpenH264 codec"
             VALUE "FileVersion", "2.7.0.2610"
             VALUE "InternalName", "openh264.dll"
-            VALUE "LegalCopyright", "ï¿½ 2011-2015 Cisco and/or its affiliates. All rights reserved."
+            VALUE "LegalCopyright", "© 2011-2015 Cisco and/or its affiliates. All rights reserved."
             VALUE "OriginalFilename", "openh264.dll"
             VALUE "ProductName", "Cisco OpenH264 codec"
             VALUE "ProductVersion", "2.7.0.2610"
