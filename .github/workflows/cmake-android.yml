@@ -97,6 +97,17 @@ jobs:
           echo "NDK=$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION" >> "$GITHUB_ENV"
       - name: Obtain upstream test dependency
         run: git clone --depth 1 --branch v1.15.2 https://github.com/google/googletest.git gtest
+      - name: Prepare restricted Android runtime syscall profile
+        run: |
+          curl --fail --location --retry 3 \
+            https://raw.githubusercontent.com/moby/profiles/8c7b0d245fcc96dcb12ded02e1c2a976933cda90/seccomp/default.json \
+            -o "$RUNNER_TEMP/docker-seccomp.json"
+          echo "3320527d4568265ac97a077609b1bfd4cfd0d789eeb9239b7e094b1526675406  $RUNNER_TEMP/docker-seccomp.json" | sha256sum -c -
+          # QEMU sign-extends 32-bit Bionic's read-only personality(0xffffffff) query.
+          # Linux truncates this syscall argument to unsigned int; no state-changing call is added.
+          jq '.syscalls += [{"names":["personality"],"action":"SCMP_ACT_ALLOW",
+            "args":[{"index":0,"value":4294967295,"valueTwo":4294967295,"op":"SCMP_CMP_MASKED_EQ"}]}]' \
+            "$RUNNER_TEMP/docker-seccomp.json" > "$RUNNER_TEMP/android-seccomp.json"
       - name: Configure all static and shared targets
         run: |
           cmake -S . -B "$RUNNER_TEMP/android-build" -G Ninja \
@@ -141,11 +152,13 @@ jobs:
           fi
           docker pull "$RUNTIME_IMAGE"
           docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --security-opt "seccomp=$RUNNER_TEMP/android-seccomp.json" \
             "$RUNTIME_IMAGE" sh -c 'echo "Android/Bionic SDK: $CROSS_ANDROID_SDK"; test -x /system/bin/linker -o -x /system/bin/linker64'
       - name: Run every enabled UT, original console and smoke in both link modes
         run: |
           bundle="$RUNNER_TEMP/android-build/android-tests/$CONFIGURATION"
           docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --security-opt "seccomp=$RUNNER_TEMP/android-seccomp.json" \
             --user "$(id -u):$(id -g)" -v "$bundle:/work" -w /work \
             "$RUNTIME_IMAGE" sh /work/run-tests.sh "$QEMU" -cpu "$QEMU_CPU" \
             2>&1 | tee "$RUNNER_TEMP/android-tests.log"
@@ -153,6 +166,7 @@ jobs:
         run: |
           bundle="$RUNNER_TEMP/android-build/android-tests/$CONFIGURATION"
           docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --security-opt "seccomp=$RUNNER_TEMP/android-seccomp.json" \
             --user "$(id -u):$(id -g)" -v "$bundle:/work" -w /work \
             -e LD_LIBRARY_PATH=/work/lib -e QEMU -e QEMU_CPU -e ABI \
             "$RUNTIME_IMAGE" sh -ec '

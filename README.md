@@ -721,6 +721,10 @@ emulator, JNI/Java integration, physical-device or performance coverage; the
 same test bundle can also run through `adb` on a matching Android runtime.
 Containers have no network access while executing tests, and use the matching
 libc++ runtime from the NDK used to build the binaries.
+They retain a pinned Docker default seccomp profile plus one narrowly scoped
+rule for QEMU's sign-extended, read-only `personality(0xffffffff)` query, which
+32-bit Bionic performs at startup. No privileged container or unconfined
+seccomp mode is used.
 
 Artifact checks require the correct ELF architecture and Android interpreter,
 an unversioned SONAME, 16 KB library load alignment, no text relocations or
