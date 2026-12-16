@@ -454,11 +454,10 @@ cmake --install ../cmake-mingw-x64
 ```
 
 For x86, use the **MINGW32** environment and its `mingw-w64-i686-gcc` and
-`mingw-w64-i686-pkgconf` packages. MSYS2 considers MINGW32 a legacy environment;
-the CI retains it explicitly for 32-bit coverage. CMake and Ninja are host tools
-and can be 64-bit even when the target compiler is 32-bit. The CI uses
-`/ucrt64/bin/cmake` and `/ucrt64/bin/ninja.exe` for both targets, with explicit
-compiler paths such as `/mingw32/bin/gcc.exe` and `/mingw32/bin/g++.exe`.
+`mingw-w64-i686-pkgconf` packages. MSYS2 considers MINGW32 a legacy environment.
+CMake and Ninja are host tools and can be 64-bit even when the target compiler
+is 32-bit. For example, use `/ucrt64/bin/cmake` and `/ucrt64/bin/ninja.exe` with
+explicit compiler paths such as `/mingw32/bin/gcc.exe` and `/mingw32/bin/g++.exe`.
 Use separate build/install directories for each architecture and CRT.
 
 | Installed MinGW artifact | Purpose |
@@ -506,6 +505,59 @@ cmake -S test/cmake/consumer -B ../consumer-windows-x64 `
 cmake --build ../consumer-windows-x64 --config Debug --parallel 4
 ctest --test-dir ../consumer-windows-x64 -C Debug --output-on-failure
 ```
+
+Using CMake on Linux
+--------------------
+
+The native Linux build supports GCC and Clang (with the default libstdc++ runtime)
+on x86_64, x86, and ARM64/AArch64. It requires CMake 3.20 or newer. NASM is required
+for x86/x86_64; ARM64 uses the compiler's assembler and the upstream NEON sources.
+Both Debug and Release preserve architecture-specific assembly and CPU dispatch.
+The compiler target, including `-m32`, determines the architecture, not the host.
+ARM32 and other Linux architectures are not yet supported by this CMake build.
+
+Example for Debian/Ubuntu on x86_64:
+
+``` shell
+sudo apt-get install build-essential cmake ninja-build nasm pkg-config
+# Clone the test dependency only if gtest is not already present.
+git clone --depth 1 --branch v1.15.2 https://github.com/google/googletest.git gtest
+cmake -S . -B ../cmake-linux-x64 -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release -DOPENH264_BUILD_UNIT_TESTS=ON \
+  -DCMAKE_INSTALL_PREFIX="$PWD/../install-linux-x64"
+cmake --build ../cmake-linux-x64 --parallel 4
+ctest --test-dir ../cmake-linux-x64 --output-on-failure
+cmake --install ../cmake-linux-x64
+```
+
+Use `-G "Unix Makefiles"` for Makefiles. To select Clang, install it and specify
+`-DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++` in a fresh build directory.
+For 32-bit x86 on an x86_64 Debian/Ubuntu host, install `g++-multilib` and pass
+`-DCMAKE_C_FLAGS=-m32 -DCMAKE_CXX_FLAGS=-m32`; the x86 NASM code is built as PIC.
+On an ARM64 host the same commands select ARM64 automatically, without NASM.
+Cross-compiling to ARM64 requires a normal CMake toolchain file and target
+sysroot; running its tests also requires an ARM64 machine or a configured emulator.
+
+The library, console, and UT options are the same as on the other platforms.
+The installation contains `libopenh264.a`, `libopenh264.so.2.7.0` with SONAME
+`libopenh264.so.8` and corresponding symlinks, headers, CMake package exports,
+and pkg-config metadata. `GNUInstallDirs` controls `lib` versus `lib64` or
+multiarch directories. Use different build/install directories per architecture.
+Installed CMake targets propagate the static library's thread, math, and C++
+runtime dependencies. For non-CMake static consumers, use
+`pkg-config --static --cflags --libs openh264` and explicitly select the `.a`
+when both library variants are present; `--static` supplies dependencies but does
+not force the linker to choose a static OpenH264 library.
+
+### Linux CI validation
+
+[Linux CMake CI](.github/workflows/cmake-linux.yml) runs x86_64 and x86 multilib
+on `ubuntu-24.04`, and ARM64 natively on `ubuntu-24.04-arm`. GCC/Ninja and
+Clang/Makefiles each cover Debug and Release, for twelve jobs. They build and run
+the original unit and console tests, relocate the installation, and execute
+C/C++ and pkg-config static/shared consumers. ELF checks verify architecture,
+SONAME, symlinks, exports, link modes, and absence of text relocations/executable
+stacks. Uploaded tar archives preserve the library symlinks.
 
 Using the Source
 ----------------

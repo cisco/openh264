@@ -108,4 +108,40 @@ elseif(APPLE)
       "-DCPP_STATIC=$<TARGET_FILE:consumer_cpp_static>"
       -P "${CMAKE_CURRENT_SOURCE_DIR}/macos_artifacts.cmake"
   )
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  find_package(PkgConfig REQUIRED)
+  pkg_check_modules(OPENH264_PC REQUIRED IMPORTED_TARGET openh264)
+  add_executable(consumer_pc_shared api_smoke.c)
+  target_link_libraries(consumer_pc_shared PRIVATE PkgConfig::OPENH264_PC)
+  add_executable(consumer_pc_static api_smoke.c)
+  set(pc_static_libraries ${OPENH264_PC_STATIC_LIBRARIES})
+  list(REMOVE_ITEM pc_static_libraries openh264)
+  target_include_directories(consumer_pc_static PRIVATE ${OPENH264_PC_STATIC_INCLUDE_DIRS})
+  target_compile_options(consumer_pc_static PRIVATE ${OPENH264_PC_STATIC_CFLAGS_OTHER})
+  target_link_directories(consumer_pc_static PRIVATE ${OPENH264_PC_STATIC_LIBRARY_DIRS})
+  target_link_options(consumer_pc_static PRIVATE ${OPENH264_PC_STATIC_LDFLAGS_OTHER})
+  target_link_libraries(consumer_pc_static PRIVATE
+    "$<TARGET_FILE:OpenH264::static>" ${pc_static_libraries})
+  foreach(kind IN ITEMS static shared)
+    add_test(NAME consumer_pc_${kind} COMMAND consumer_pc_${kind})
+  endforeach()
+  find_program(OPENH264_READELF NAMES readelf REQUIRED)
+  find_program(OPENH264_NM NAMES nm REQUIRED)
+  if(NOT OPENH264_EXPECTED_ARCH MATCHES "^(x86_64|x86|arm64)$")
+    message(FATAL_ERROR "Set OPENH264_EXPECTED_ARCH to x86_64, x86, or arm64 for Linux artifact tests.")
+  endif()
+  add_test(NAME linux_library_artifacts
+    COMMAND "${CMAKE_COMMAND}"
+      "-DREADELF=${OPENH264_READELF}" "-DNM=${OPENH264_NM}"
+      "-DARCH=${OPENH264_EXPECTED_ARCH}"
+      "-DSHARED=$<TARGET_FILE:OpenH264::shared>"
+      "-DSTATIC=$<TARGET_FILE:OpenH264::static>"
+      "-DC_SHARED=$<TARGET_FILE:consumer_c_shared>"
+      "-DCPP_SHARED=$<TARGET_FILE:consumer_cpp_shared>"
+      "-DPC_SHARED=$<TARGET_FILE:consumer_pc_shared>"
+      "-DC_STATIC=$<TARGET_FILE:consumer_c_static>"
+      "-DCPP_STATIC=$<TARGET_FILE:consumer_cpp_static>"
+      "-DPC_STATIC=$<TARGET_FILE:consumer_pc_static>"
+      -P "${CMAKE_CURRENT_SOURCE_DIR}/linux_artifacts.cmake"
+  )
 endif()
