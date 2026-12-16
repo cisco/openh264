@@ -280,7 +280,7 @@ function(openh264_configure_target target)
     target_compile_options(${target} PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:/W3;/EHsc>")
   elseif(MINGW)
     target_compile_options(${target} PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:-Wall>")
-  elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  elseif(CMAKE_SYSTEM_NAME MATCHES "^(Linux|Android)$")
     target_compile_options(${target} PRIVATE
       "$<$<COMPILE_LANGUAGE:CXX>:-Wall;-fno-strict-aliasing;-fstack-protector-all>"
     )
@@ -299,7 +299,20 @@ endfunction()
 
 foreach(component IN ITEMS common processing encoder decoder static shared)
   openh264_configure_target(openh264_${component})
+  if(ANDROID)
+    target_compile_definitions(openh264_${component} PRIVATE ANDROID_NDK)
+  endif()
 endforeach()
+
+if(ANDROID)
+  target_sources(openh264_common PRIVATE "${openh264_android_cpufeatures}/cpu-features.c")
+  target_include_directories(openh264_common PRIVATE "${openh264_android_cpufeatures}")
+  target_compile_definitions(openh264_common PRIVATE
+    android_getCpuIdArm=wels_getCpuIdArm android_setCpuArm=wels_setCpuArm
+    android_getCpuCount=wels_getCpuCount android_getCpuFamily=wels_getCpuFamily
+    android_getCpuFeatures=wels_getCpuFeatures android_setCpu=wels_setCpu
+  )
+endif()
 
 foreach(kind IN ITEMS static shared)
   target_include_directories(openh264_${kind} PUBLIC
@@ -348,6 +361,23 @@ elseif(APPLE)
     )
     target_sources(openh264_shared PRIVATE ${openh264_public_headers})
   endif()
+elseif(ANDROID)
+  if(CMAKE_ANDROID_STL_TYPE STREQUAL "c++_shared")
+    set(openh264_android_cxx_libraries c++_shared)
+    set(openh264_android_cxx_flags "-lc++_shared")
+  else()
+    set(openh264_android_cxx_libraries c++_static c++abi)
+    set(openh264_android_cxx_flags "-lc++_static -lc++abi")
+  endif()
+  target_link_libraries(openh264_static INTERFACE
+    "$<$<LINK_LANGUAGE:C>:${openh264_android_cxx_libraries}>")
+  foreach(kind IN ITEMS static shared)
+    target_link_libraries(openh264_${kind} PRIVATE m log)
+  endforeach()
+  target_link_options(openh264_shared PRIVATE "LINKER:-z,noexecstack" "LINKER:-z,text"
+    "LINKER:-z,max-page-size=16384" "LINKER:-z,common-page-size=16384")
+  target_link_options(openh264_static INTERFACE "LINKER:-z,noexecstack"
+    "LINKER:-z,max-page-size=16384" "LINKER:-z,common-page-size=16384")
 else()
   set_target_properties(openh264_shared PROPERTIES VERSION "${PROJECT_VERSION}" SOVERSION 8)
   target_link_libraries(openh264_static INTERFACE "$<$<LINK_LANGUAGE:C>:stdc++>")
@@ -405,6 +435,10 @@ set(OPENH264_PC_LIBS "-L\"\${libdir}\" -lopenh264")
 set(OPENH264_PC_LIBS_PRIVATE "-lc++ ${CMAKE_THREAD_LIBS_INIT}")
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   set(OPENH264_PC_LIBS_PRIVATE "-lstdc++ -lm -pthread -Wl,-z,noexecstack")
+elseif(ANDROID)
+  set(OPENH264_PC_LIBS_PRIVATE "${openh264_android_cxx_flags} ")
+  string(APPEND OPENH264_PC_LIBS_PRIVATE
+    "-lm -llog -ldl -latomic -Wl,-z,noexecstack -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384")
 endif()
 if(WIN32)
   if(MINGW)
@@ -434,41 +468,54 @@ if(OPENH264_BUILD_CONSOLE)
   openh264_configure_target(openh264_console_common)
   target_include_directories(openh264_console_common PUBLIC codec/console/common/inc)
 
-  add_executable(h264enc codec/console/enc/src/welsenc.cpp)
-  target_include_directories(h264enc PRIVATE
-    codec/encoder/core/inc
-    codec/encoder/plus/inc
-    codec/processing/interface
-  )
-  add_executable(h264dec
-    codec/console/dec/src/h264dec.cpp
-    codec/console/dec/src/d3d9_utils.cpp
-  )
-  target_include_directories(h264dec PRIVATE codec/console/dec/inc)
-  if(WIN32)
-    target_link_libraries(h264dec PRIVATE user32 gdi32)
+  set(openh264_console_linkages static)
+  if(ANDROID)
+    list(APPEND openh264_console_linkages shared)
   endif()
-  foreach(target IN ITEMS h264enc h264dec)
-    openh264_configure_target(${target})
-    target_link_libraries(${target} PRIVATE OpenH264::static openh264_console_common)
-    if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
-      target_sources(${target} PRIVATE "cmake/ios/${target}_main.cpp")
-      set_target_properties(${target} PROPERTIES
-        MACOSX_BUNDLE TRUE
-        MACOSX_BUNDLE_GUI_IDENTIFIER "org.openh264.${target}"
-        MACOSX_BUNDLE_BUNDLE_NAME "${target}"
-        MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"
-        MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
-      )
+  set(openh264_console_targets)
+  foreach(kind IN LISTS openh264_console_linkages)
+    if(kind STREQUAL "shared")
+      set(suffix _shared)
     else()
-      set_target_properties(${target} PROPERTIES
-        XCODE_SCHEME_WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-        VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-      )
+      set(suffix "")
     endif()
+    add_executable(h264enc${suffix} codec/console/enc/src/welsenc.cpp)
+    target_include_directories(h264enc${suffix} PRIVATE
+      codec/encoder/core/inc
+      codec/encoder/plus/inc
+      codec/processing/interface
+    )
+    add_executable(h264dec${suffix}
+      codec/console/dec/src/h264dec.cpp
+      codec/console/dec/src/d3d9_utils.cpp
+    )
+    target_include_directories(h264dec${suffix} PRIVATE codec/console/dec/inc)
+    if(WIN32)
+      target_link_libraries(h264dec${suffix} PRIVATE user32 gdi32)
+    endif()
+    foreach(target IN ITEMS h264enc${suffix} h264dec${suffix})
+      openh264_configure_target(${target})
+      target_link_libraries(${target} PRIVATE OpenH264::${kind} openh264_console_common)
+      if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
+        target_sources(${target} PRIVATE "cmake/ios/${target}_main.cpp")
+        set_target_properties(${target} PROPERTIES
+          MACOSX_BUNDLE TRUE
+          MACOSX_BUNDLE_GUI_IDENTIFIER "org.openh264.${target}"
+          MACOSX_BUNDLE_BUNDLE_NAME "${target}"
+          MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"
+          MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
+        )
+      else()
+        set_target_properties(${target} PROPERTIES
+          XCODE_SCHEME_WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+          VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        )
+      endif()
+      list(APPEND openh264_console_targets ${target})
+    endforeach()
   endforeach()
   set_property(DIRECTORY PROPERTY VS_STARTUP_PROJECT h264enc)
-  install(TARGETS h264enc h264dec
+  install(TARGETS ${openh264_console_targets}
     RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
     BUNDLE DESTINATION "${CMAKE_INSTALL_BINDIR}"
   )
@@ -487,17 +534,27 @@ if(BUILD_TESTING)
     add_test(NAME openh264_${kind}_roundtrip COMMAND openh264_${kind}_smoke)
   endforeach()
   if(OPENH264_BUILD_CONSOLE)
-    add_test(NAME openh264_console_roundtrip
-      COMMAND "${CMAKE_COMMAND}"
-        "-DENCODER=$<TARGET_FILE:h264enc>"
-        "-DDECODER=$<TARGET_FILE:h264dec>"
-        "-DINPUT=${CMAKE_CURRENT_SOURCE_DIR}/res/CiscoVT2people_160x96_6fps.yuv"
-        "-DOUTPUT_DIR=${CMAKE_CURRENT_BINARY_DIR}/console-roundtrip/$<CONFIG>"
-        "-DEMULATOR=${CMAKE_CROSSCOMPILING_EMULATOR}"
-        -P "${CMAKE_CURRENT_SOURCE_DIR}/test/cmake/console_roundtrip.cmake"
-    )
+    foreach(kind IN LISTS openh264_console_linkages)
+      if(kind STREQUAL "shared")
+        set(suffix _shared)
+      else()
+        set(suffix "")
+      endif()
+      add_test(NAME openh264_console${suffix}_roundtrip
+        COMMAND "${CMAKE_COMMAND}"
+          "-DENCODER=$<TARGET_FILE:h264enc${suffix}>"
+          "-DDECODER=$<TARGET_FILE:h264dec${suffix}>"
+          "-DINPUT=${CMAKE_CURRENT_SOURCE_DIR}/res/CiscoVT2people_160x96_6fps.yuv"
+          "-DOUTPUT_DIR=${CMAKE_CURRENT_BINARY_DIR}/console-roundtrip${suffix}/$<CONFIG>"
+          "-DEMULATOR=${CMAKE_CROSSCOMPILING_EMULATOR}"
+          -P "${CMAKE_CURRENT_SOURCE_DIR}/test/cmake/console_roundtrip.cmake"
+      )
+    endforeach()
   endif()
   if(OPENH264_BUILD_UNIT_TESTS)
     include(cmake/OpenH264Tests.cmake)
+  endif()
+  if(ANDROID AND OPENH264_BUILD_CONSOLE AND OPENH264_BUILD_UNIT_TESTS)
+    include(cmake/OpenH264AndroidTests.cmake)
   endif()
 endif()

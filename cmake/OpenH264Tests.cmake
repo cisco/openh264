@@ -108,20 +108,32 @@ foreach(group IN ITEMS api common decoder encoder processing)
   list(APPEND openh264_unit_sources "$<TARGET_OBJECTS:openh264_ut_${group}>")
 endforeach()
 
-add_executable(codec_unittest ${openh264_unit_sources})
-openh264_configure_target(codec_unittest)
-target_link_libraries(codec_unittest PRIVATE OpenH264::static GTest::gtest)
-set_target_properties(codec_unittest PROPERTIES
-  XCODE_GENERATE_SCHEME TRUE
-  XCODE_SCHEME_WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-  VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-)
-
 include(GoogleTest)
-gtest_discover_tests(codec_unittest
-  DISCOVERY_MODE PRE_TEST
-  NO_PRETTY_VALUES
-  WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-  TEST_PREFIX "openh264."
-  PROPERTIES LABELS "unit"
-)
+set(openh264_ut_linkages static)
+if(ANDROID)
+  list(APPEND openh264_ut_linkages shared)
+endif()
+foreach(kind IN LISTS openh264_ut_linkages)
+  if(kind STREQUAL "shared")
+    set(target codec_unittest_shared)
+    set(prefix "openh264.shared.")
+  else()
+    set(target codec_unittest)
+    set(prefix "openh264.")
+  endif()
+  add_executable(${target} ${openh264_unit_sources})
+  openh264_configure_target(${target})
+  target_link_libraries(${target} PRIVATE OpenH264::${kind} GTest::gtest)
+  set_target_properties(${target} PROPERTIES
+    XCODE_GENERATE_SCHEME TRUE
+    XCODE_SCHEME_WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+    VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+  )
+  gtest_discover_tests(${target}
+    DISCOVERY_MODE PRE_TEST
+    NO_PRETTY_VALUES
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+    TEST_PREFIX "${prefix}"
+    PROPERTIES LABELS "unit"
+  )
+endforeach()

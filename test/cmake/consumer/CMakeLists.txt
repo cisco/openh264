@@ -11,7 +11,12 @@ foreach(kind IN ITEMS static shared)
   add_test(NAME consumer_cpp_${kind} COMMAND consumer_cpp_${kind})
 
   add_executable(consumer_c_${kind} api_smoke.c)
-  set_target_properties(consumer_c_${kind} PROPERTIES LINKER_LANGUAGE C)
+  if(ANDROID AND kind STREQUAL "static" AND CMAKE_ANDROID_STL_TYPE STREQUAL "c++_static")
+    # The NDK's -static-libstdc++ is honored by clang++, not the C driver.
+    set_target_properties(consumer_c_${kind} PROPERTIES LINKER_LANGUAGE CXX)
+  else()
+    set_target_properties(consumer_c_${kind} PROPERTIES LINKER_LANGUAGE C)
+  endif()
   target_link_libraries(consumer_c_${kind} PRIVATE OpenH264::${kind})
   add_test(NAME consumer_c_${kind} COMMAND consumer_c_${kind})
 endforeach()

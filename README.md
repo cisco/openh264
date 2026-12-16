@@ -560,6 +560,107 @@ on a non-ARM32 host. Console round-trip tests, smoke tests and GoogleTest discov
 use `CMAKE_CROSSCOMPILING_EMULATOR`. QEMU verification is not ARM32 hardware or
 performance validation; its view of `/proc/cpuinfo` can differ from a real device.
 
+Using CMake on Android
+---------------------
+
+The native Android build supports `armeabi-v7a` (ARMv7 with NEON),
+`arm64-v8a`, `x86`, and `x86_64`, using the official NDK Clang toolchain,
+CMake 3.20 or newer, and API level 21 or newer. NDK r28c is the validation
+baseline. The x86 ABIs also require NASM on the build host. Use a separate
+build/install directory for every ABI and configuration.
+
+The codec libraries retain the upstream `ANDROID_NDK` CPU detection and the
+NDK's `sources/android/cpufeatures` implementation, with the same symbol
+renaming as the Make build. Console and UT targets use their existing native
+`main` entry points instead of the old JNI entry points: output goes to the
+terminal and resource paths are relative to the test directory, not `/sdcard`.
+No codec algorithms or original UT sources are replaced.
+
+For a complete four-ABI Release build, first obtain GoogleTest as described
+above (`make gtest-bootstrap`), then:
+
+``` shell
+export ANDROID_NDK_HOME=/path/to/android-ndk-r28c
+for abi in armeabi-v7a arm64-v8a x86 x86_64; do
+  build="$PWD/../cmake-android/$abi-Release"
+  cmake -S . -B "$build" -G "Unix Makefiles" \
+    "-DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
+    "-DANDROID_ABI=$abi" -DANDROID_PLATFORM=android-21 \
+    -DANDROID_STL=c++_shared -DCMAKE_BUILD_TYPE=Release \
+    -DOPENH264_BUILD_CONSOLE=ON -DBUILD_TESTING=ON \
+    -DOPENH264_BUILD_UNIT_TESTS=ON \
+    "-DCMAKE_INSTALL_PREFIX=$build/install" -DCMAKE_INSTALL_LIBDIR=lib
+  cmake --build "$build" --target android_test_bundle --parallel 4
+  cmake --install "$build"
+done
+```
+
+For Debug, replace `Release` with `Debug` in both the directory and
+`CMAKE_BUILD_TYPE`. The normal build also works with Ninja when installed.
+The NDK's recommended default toolchain mode is used; do not set
+`ANDROID_USE_LEGACY_TOOLCHAIN_FILE=OFF`.
+
+Android builds provide both linkage variants:
+
+| Component | Static OpenH264 | Shared OpenH264 |
+| --- | --- | --- |
+| Library | `libopenh264.a` | `libopenh264.so` |
+| Encoder | `h264enc` | `h264enc_shared` |
+| Decoder | `h264dec` | `h264dec_shared` |
+| Smoke | `openh264_static_smoke` | `openh264_shared_smoke` |
+| Full upstream UT | `codec_unittest` | `codec_unittest_shared` |
+
+The shared library deliberately has the unversioned SONAME `libopenh264.so`,
+as expected by Android APK packaging, rather than Linux's `.so.8` naming.
+ELF shared-library load segments use at least 16 KB alignment. CMake exports
+(`OpenH264::static` and `OpenH264::shared`), public headers, pkg-config metadata
+and the four console programs are installed. Match the ABI, minimum API and
+C++ runtime in consuming projects. For cross-platform `find_package`, set
+both `CMAKE_PREFIX_PATH` and `CMAKE_FIND_ROOT_PATH` to the target installation.
+
+Static/shared above refers to OpenH264, not the C++ runtime. Both
+`ANDROID_STL=c++_static` (the NDK default) and `c++_shared` are supported.
+Prefer `c++_shared` when several C++ shared libraries share one process, and
+package the matching NDK `libc++_shared.so` with the app. The test bundle copies
+this runtime automatically when needed; the library installation does not.
+For a CMake C API consumer using `c++_static`, enable the CXX language and let
+CMake select the C++ linker for `OpenH264::static`; forcing the C linker can
+make CMake's implicit `-lc++` select the shared runtime despite the NDK's
+`-static-libstdc++` option. The API source itself can remain C.
+
+### Running the Android tests
+
+Android binaries cannot run directly on the macOS/Windows/Linux build host.
+`android_test_bundle` requires all three console/testing/UT switches above and
+creates `android-tests/Release/` with the executables, shared libraries, original
+`res/` fixtures and a portable shell runner. Use an emulator or device whose
+`ro.product.cpu.abilist` includes the chosen ABI and whose API level is at least
+the build's `ANDROID_PLATFORM`:
+
+``` shell
+abi=arm64-v8a
+build="$PWD/../cmake-android/$abi-Release"
+export ANDROID_SERIAL=emulator-5554
+adb -s "$ANDROID_SERIAL" shell getprop ro.product.cpu.abilist
+adb -s "$ANDROID_SERIAL" shell getprop ro.build.version.sdk
+remote="/data/local/tmp/openh264-$(date +%s)-$$"
+adb -s "$ANDROID_SERIAL" shell "mkdir '$remote'"
+adb -s "$ANDROID_SERIAL" push "$build/android-tests/Release/." "$remote/"
+adb -s "$ANDROID_SERIAL" shell "sh '$remote/run-tests.sh'"
+adb -s "$ANDROID_SERIAL" pull "$remote/ut-static.xml" "$build/ut-static.xml"
+adb -s "$ANDROID_SERIAL" pull "$remote/ut-shared.xml" "$build/ut-shared.xml"
+```
+
+The runner executes both full enabled UT suites with a fixed random seed,
+both 16-frame API smoke tests, and both original console round trips. Console
+checks require a nonempty H.264 stream and exactly four 160x96 I420 frames
+(92,160 bytes) after decoding. Original `DISABLED_` tests remain disabled.
+Inspect the XML reports and remove only the test directory created above when
+finished. This is native library/console testing, not a migration of the legacy
+Java demo APKs or a physical-device performance test. CTest discovery remains
+available for users supplying a suitable `CMAKE_CROSSCOMPILING_EMULATOR`; do not
+invoke host CTest on Android executables without a target runner.
+
 Using CMake on iOS
 ------------------
 
