@@ -48,5 +48,6 @@ add_test(NAME ios_library_artifacts
     "-DCPP_SHARED=$<TARGET_FILE:consumer_cpp_shared>"
     "-DC_STATIC=$<TARGET_FILE:consumer_c_static>"
     "-DCPP_STATIC=$<TARGET_FILE:consumer_cpp_static>"
+    "-DCONSOLE_PREFIX=${OPENH264_IOS_CONSOLE_PREFIX}"
     -P "${CMAKE_CURRENT_SOURCE_DIR}/artifacts.cmake"
 )

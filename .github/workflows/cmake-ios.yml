@@ -75,11 +75,12 @@ jobs:
             test "$(uname -m)" = "$ARCH"
             xcrun simctl list runtimes
           fi
-      - name: Configure library targets
+      - name: Configure libraries and upstream console applications
         run: |
           cmake -S . -B "$RUNNER_TEMP/ios-build" -G Xcode \
             -DCMAKE_SYSTEM_NAME=iOS "-DCMAKE_OSX_SYSROOT=$SDK" \
             "-DCMAKE_OSX_ARCHITECTURES=$ARCH" -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
+            -DOPENH264_BUILD_CONSOLE=ON \
             "-DCMAKE_INSTALL_PREFIX=$RUNNER_TEMP/OpenH264 stage"
       - name: Build generated Xcode project
         run: |
@@ -98,15 +99,18 @@ jobs:
             -DCMAKE_SYSTEM_NAME=iOS "-DCMAKE_OSX_SYSROOT=$SDK" \
             "-DCMAKE_OSX_ARCHITECTURES=$ARCH" -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
             "-DCMAKE_FIND_ROOT_PATH=$RUNNER_TEMP/OpenH264 install" \
+            "-DOPENH264_IOS_CONSOLE_PREFIX=$RUNNER_TEMP/OpenH264 install" \
             "-DCMAKE_PREFIX_PATH=$RUNNER_TEMP/OpenH264 install"
           cmake --build "$RUNNER_TEMP/ios-consumer" --config "$CONFIGURATION" --parallel 4
       - name: Verify SDK platform and static/framework linkage
         run: |
           ctest --test-dir "$RUNNER_TEMP/ios-consumer" -C "$CONFIGURATION" \
             --output-on-failure --no-tests=error
-      - name: Run C/C++ codec consumers in iOS Simulator
+      - name: Run API consumers and upstream consoles in iOS Simulator
         if: matrix.sdk == 'iphonesimulator'
-        run: bash test/cmake/ios/run-simulator.sh "$RUNNER_TEMP/ios-consumer/$CONFIGURATION/apps.txt"
+        run: |
+          bash test/cmake/ios/run-simulator.sh \
+            "$RUNNER_TEMP/ios-consumer/$CONFIGURATION/apps.txt" "$RUNNER_TEMP/OpenH264 install"
       - name: Package artifacts
         run: tar -czf "$RUNNER_TEMP/openh264-ios.tar.gz" -C "$RUNNER_TEMP/OpenH264 install" .
       - name: Upload installed artifacts
