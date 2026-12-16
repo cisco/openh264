@@ -1,0 +1,214 @@
+name: Android CMake
+
+on:
+  push:
+    branches: [ci/native-cmake-windows]
+    paths:
+      - CMakeLists.txt
+      - cmake/**
+      - codec/**
+      - test/**
+      - res/**
+      - .github/workflows/cmake-android.yml
+  pull_request:
+    paths:
+      - CMakeLists.txt
+      - cmake/**
+      - codec/**
+      - test/**
+      - res/**
+      - .github/workflows/cmake-android.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    name: build-${{ matrix.abi }}-${{ matrix.configuration }}-${{ matrix.stl }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy: &android-strategy
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        abi: [armeabi-v7a, arm64-v8a, x86, x86_64]
+        configuration: [Debug, Release]
+        stl: [c++_shared]
+        include:
+          - abi: armeabi-v7a
+            runner: ubuntu-24.04
+            image: ghcr.io/cross-rs/armv7-linux-androideabi@sha256:cb2eaa9fbb820e0671103480ad2d822c2c6b6333da1c63bf21a55946bd52977d
+          - abi: arm64-v8a
+            runner: ubuntu-24.04-arm
+            image: ghcr.io/cross-rs/aarch64-linux-android@sha256:779920433ff9b1b2d50b98cdc9e4a397d541ffc184c5f704d73d761c5d4b43dc
+          - abi: x86
+            runner: ubuntu-24.04
+            image: ghcr.io/cross-rs/i686-linux-android@sha256:46d85e7f2c8bd6e7232884d90d918defaa4a748450e5f9bd84305595f0d79738
+          - abi: x86_64
+            runner: ubuntu-24.04
+            image: ghcr.io/cross-rs/x86_64-linux-android@sha256:5de541c238fba1b4913597f75a52b314d74c8f065a0d9af53372dd7ece90705e
+          - abi: x86_64
+            runner: ubuntu-24.04
+            configuration: Release
+            stl: c++_static
+            image: ghcr.io/cross-rs/x86_64-linux-android@sha256:5de541c238fba1b4913597f75a52b314d74c8f065a0d9af53372dd7ece90705e
+    defaults:
+      run:
+        shell: bash
+    env:
+      ABI: ${{ matrix.abi }}
+      CONFIGURATION: ${{ matrix.configuration }}
+      STL: ${{ matrix.stl }}
+      ANDROID_NDK_VERSION: 28.2.13676358
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify build tools and install missing NDK
+        run: |
+          cmake --version
+          ninja --version
+          pkg-config --version
+          if [[ "$ABI" == x86* ]] && ! command -v nasm >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y nasm
+          fi
+          if [[ ! -f "$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION/build/cmake/android.toolchain.cmake" ]]; then
+            sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+            if [[ ! -x "$sdkmanager" ]]; then
+              echo "Android SDK manager not found: $sdkmanager" >&2
+              exit 1
+            fi
+            "$sdkmanager" "ndk;$ANDROID_NDK_VERSION"
+          fi
+          echo "NDK=$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION" >> "$GITHUB_ENV"
+      - name: Obtain upstream test dependency
+        run: git clone --depth 1 --branch v1.15.2 https://github.com/google/googletest.git gtest
+      - name: Configure all static and shared targets
+        run: |
+          cmake -S . -B "$RUNNER_TEMP/android-build" -G Ninja \
+            "-DCMAKE_TOOLCHAIN_FILE=$NDK/build/cmake/android.toolchain.cmake" \
+            "-DANDROID_ABI=$ABI" -DANDROID_PLATFORM=android-21 "-DANDROID_STL=$STL" \
+            "-DCMAKE_BUILD_TYPE=$CONFIGURATION" -DOPENH264_BUILD_CONSOLE=ON \
+            -DBUILD_TESTING=ON -DOPENH264_BUILD_UNIT_TESTS=ON \
+            "-DCMAKE_INSTALL_PREFIX=$RUNNER_TEMP/OpenH264 stage" -DCMAKE_INSTALL_LIBDIR=lib
+      - name: Build full UT, console, and smoke test bundle
+        run: cmake --build "$RUNNER_TEMP/android-build" --target android_test_bundle --parallel 4
+      - name: Install and relocate libraries and consoles
+        run: |
+          cmake --install "$RUNNER_TEMP/android-build"
+          mv "$RUNNER_TEMP/OpenH264 stage" "$RUNNER_TEMP/OpenH264 install"
+      - name: Build independent C, C++, and pkg-config consumers
+        run: |
+          export PKG_CONFIG_PATH="$RUNNER_TEMP/OpenH264 install/lib/pkgconfig"
+          pkg-config --static --cflags --libs openh264
+          cmake -S test/cmake/consumer -B "$RUNNER_TEMP/android-consumer" -G Ninja \
+            "-DCMAKE_TOOLCHAIN_FILE=$NDK/build/cmake/android.toolchain.cmake" \
+            "-DANDROID_ABI=$ABI" -DANDROID_PLATFORM=android-21 "-DANDROID_STL=$STL" \
+            "-DCMAKE_BUILD_TYPE=$CONFIGURATION" \
+            "-DCMAKE_PREFIX_PATH=$RUNNER_TEMP/OpenH264 install" \
+            "-DCMAKE_FIND_ROOT_PATH=$RUNNER_TEMP/OpenH264 install" \
+            "-DOPENH264_ANDROID_BUILD_DIR=$RUNNER_TEMP/android-build"
+          cmake --build "$RUNNER_TEMP/android-consumer" --parallel 4
+          ctest --test-dir "$RUNNER_TEMP/android-consumer" -R '^android_library_artifacts$' \
+            --output-on-failure --no-tests=error
+      - name: Stage installed consumers for Android runtime tests
+        run: |
+          bundle="$RUNNER_TEMP/android-build/android-tests/$CONFIGURATION"
+          cp "$RUNNER_TEMP/OpenH264 install/lib/libopenh264.so" "$bundle/lib/"
+          for program in h264enc h264dec h264enc_shared h264dec_shared; do
+            cp "$RUNNER_TEMP/OpenH264 install/bin/$program" "$bundle/bin/"
+          done
+          for program in consumer_c_static consumer_cpp_static consumer_pc_static \
+              consumer_c_shared consumer_cpp_shared consumer_pc_shared; do
+            cp "$RUNNER_TEMP/android-consumer/$program" "$bundle/bin/"
+          done
+          if [[ "$ABI" == armeabi-v7a ]]; then
+            cp "$RUNNER_TEMP/android-consumer/consumer_arm32_neon" "$bundle/bin/"
+          fi
+          tar -czf "$RUNNER_TEMP/openh264-tests.tar.gz" -C "$bundle" .
+      - name: Package installed artifacts
+        run: tar -czf "$RUNNER_TEMP/openh264-android.tar.gz" -C "$RUNNER_TEMP/OpenH264 install" .
+      - name: Upload installed libraries and runnable test bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: openh264-android-${{ matrix.abi }}-${{ matrix.configuration }}-${{ matrix.stl }}
+          path: |
+            ${{ runner.temp }}/openh264-android.tar.gz
+            ${{ runner.temp }}/openh264-tests.tar.gz
+          if-no-files-found: error
+      - name: Upload failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: diagnostics-android-${{ matrix.abi }}-${{ matrix.configuration }}-${{ matrix.stl }}
+          path: |
+            ${{ runner.temp }}/android-build/CMakeFiles/CMakeConfigureLog.yaml
+            ${{ runner.temp }}/android-build/android-tests/${{ matrix.configuration }}/ut-*.xml
+            ${{ runner.temp }}/android-consumer/CMakeFiles/CMakeConfigureLog.yaml
+            ${{ runner.temp }}/android-consumer/Testing/Temporary
+
+  runtime:
+    needs: android
+    name: test-${{ matrix.abi }}-${{ matrix.configuration }}-${{ matrix.stl }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 180
+    strategy: *android-strategy
+    defaults:
+      run:
+        shell: bash
+    env:
+      ABI: ${{ matrix.abi }}
+      RUNTIME_IMAGE: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: openh264-android-${{ matrix.abi }}-${{ matrix.configuration }}-${{ matrix.stl }}
+          path: ${{ runner.temp }}/android-artifacts
+      - name: Prepare Android/Bionic runtime and restricted syscall profile
+        run: |
+          mkdir "$RUNNER_TEMP/android-tests"
+          tar -xzf "$RUNNER_TEMP/android-artifacts/openh264-tests.tar.gz" -C "$RUNNER_TEMP/android-tests"
+          curl --fail --location --retry 3 \
+            https://raw.githubusercontent.com/moby/profiles/8c7b0d245fcc96dcb12ded02e1c2a976933cda90/seccomp/default.json \
+            -o "$RUNNER_TEMP/docker-seccomp.json"
+          echo "3320527d4568265ac97a077609b1bfd4cfd0d789eeb9239b7e094b1526675406  $RUNNER_TEMP/docker-seccomp.json" | sha256sum -c -
+          # QEMU sign-extends Bionic's read-only personality query; Linux uses its low 32 bits.
+          jq '.syscalls += [{"names":["personality"],"action":"SCMP_ACT_ALLOW",
+            "args":[{"index":0,"value":4294967295,"valueTwo":4294967295,"op":"SCMP_CMP_MASKED_EQ"}]}]' \
+            "$RUNNER_TEMP/docker-seccomp.json" > "$RUNNER_TEMP/android-seccomp.json"
+          docker pull --platform linux/amd64 "$RUNTIME_IMAGE"
+          docker image inspect "$RUNTIME_IMAGE" --format '{{range .Config.Env}}{{println .}}{{end}}' \
+            | grep -Fx 'CROSS_ANDROID_SDK=28'
+      - name: Run full enabled UT, original console and smoke in both link modes
+        run: |
+          sh "$RUNNER_TEMP/android-tests/run-tests.sh" \
+            bash "$GITHUB_WORKSPACE/test/cmake/android/run-container.sh" \
+            2>&1 | tee "$RUNNER_TEMP/android-tests.log"
+      - name: Run every installed consumer with Android Bionic
+        run: |
+          cd "$RUNNER_TEMP/android-tests"
+          for program in consumer_c_static consumer_cpp_static consumer_pc_static \
+              consumer_c_shared consumer_cpp_shared consumer_pc_shared; do
+            bash "$GITHUB_WORKSPACE/test/cmake/android/run-container.sh" "bin/$program"
+          done
+          if [[ "$ABI" == armeabi-v7a ]]; then
+            bash "$GITHUB_WORKSPACE/test/cmake/android/run-container.sh" bin/consumer_arm32_neon
+          fi
+      - name: Upload complete static and shared UT results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-test-results-${{ matrix.abi }}-${{ matrix.configuration }}-${{ matrix.stl }}
+          path: |
+            ${{ runner.temp }}/android-tests/ut-*.xml
+            ${{ runner.temp }}/android-tests.log
+          if-no-files-found: warn

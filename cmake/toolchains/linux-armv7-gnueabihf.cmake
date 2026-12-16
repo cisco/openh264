@@ -1,0 +1,22 @@
+set(CMAKE_SYSTEM_NAME Linux)
+set(CMAKE_SYSTEM_PROCESSOR armv7)
+
+if(NOT DEFINED CMAKE_C_COMPILER)
+  set(CMAKE_C_COMPILER arm-linux-gnueabihf-gcc)
+endif()
+if(NOT DEFINED CMAKE_CXX_COMPILER)
+  set(CMAKE_CXX_COMPILER arm-linux-gnueabihf-g++)
+endif()
+set(CMAKE_C_COMPILER_TARGET arm-linux-gnueabihf)
+set(CMAKE_CXX_COMPILER_TARGET arm-linux-gnueabihf)
+set(CMAKE_ASM_COMPILER_TARGET arm-linux-gnueabihf)
+
+# Debian/Ubuntu cross GCC and Clang locate their target sysroot from the triple.
+set(CMAKE_C_FLAGS_INIT "-march=armv7-a -mfpu=neon")
+set(CMAKE_CXX_FLAGS_INIT "-march=armv7-a -mfpu=neon")
+set(CMAKE_ASM_FLAGS_INIT "-march=armv7-a -mfpu=neon")
+list(APPEND CMAKE_FIND_ROOT_PATH /usr/arm-linux-gnueabihf)
+set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
+set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
+set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
+set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE BOTH)

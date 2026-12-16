@@ -1,0 +1,123 @@
+name: Linux ARM32 CMake
+
+on:
+  push:
+    branches: [ci/native-cmake-windows]
+    paths:
+      - CMakeLists.txt
+      - cmake/**
+      - codec/**
+      - test/**
+      - res/**
+      - .github/workflows/cmake-linux-arm32.yml
+  pull_request:
+    paths:
+      - CMakeLists.txt
+      - cmake/**
+      - codec/**
+      - test/**
+      - res/**
+      - .github/workflows/cmake-linux-arm32.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  arm32:
+    name: arm32-${{ matrix.compiler }}-${{ matrix.configuration }}-qemu
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        compiler: [gcc, clang]
+        configuration: [Debug, Release]
+        include:
+          - compiler: gcc
+            cc: arm-linux-gnueabihf-gcc
+            cxx: arm-linux-gnueabihf-g++
+          - compiler: clang
+            cc: clang
+            cxx: clang++
+    defaults:
+      run:
+        shell: bash
+    env:
+      CC: ${{ matrix.cc }}
+      CXX: ${{ matrix.cxx }}
+      CONFIGURATION: ${{ matrix.configuration }}
+      EMULATOR: qemu-arm;-cpu;cortex-a15;-L;/usr/arm-linux-gnueabihf
+      LC_ALL: C
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install cross tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y cmake ninja-build clang g++-arm-linux-gnueabihf qemu-user pkg-config
+          qemu-arm --version
+          arm-linux-gnueabihf-g++ --version
+      - name: Obtain upstream test dependency
+        run: git clone --depth 1 --branch v1.15.2 https://github.com/google/googletest.git gtest
+      - name: Configure ARMv7
+        run: |
+          cmake -S . -B "$RUNNER_TEMP/arm32-build" -G Ninja \
+            "-DCMAKE_TOOLCHAIN_FILE=$GITHUB_WORKSPACE/cmake/toolchains/linux-armv7-gnueabihf.cmake" \
+            "-DCMAKE_C_COMPILER=$CC" "-DCMAKE_CXX_COMPILER=$CXX" \
+            "-DCMAKE_CROSSCOMPILING_EMULATOR=$EMULATOR" "-DCMAKE_BUILD_TYPE=$CONFIGURATION" \
+            "-DCMAKE_INSTALL_PREFIX=$RUNNER_TEMP/OpenH264 stage" -DCMAKE_INSTALL_LIBDIR=lib \
+            -DBUILD_TESTING=ON -DOPENH264_BUILD_UNIT_TESTS=ON
+      - name: Build libraries, consoles, and all UT sources
+        run: cmake --build "$RUNNER_TEMP/arm32-build" --parallel 4
+      - name: Run codec and selected upstream UTs with QEMU
+        run: |
+          ctest --test-dir "$RUNNER_TEMP/arm32-build" --output-on-failure --no-tests=error \
+            --timeout 180 \
+            -R '^(openh264_(static|shared|console)_roundtrip|openh264\.(ISVCEncoderTest|ISVCDecoderTest|ISVCDecoderEncoderTest|DecoderInitTest|MBCopyFunTest|DownSampleTest|DecoderIntraPredictionTest|DecodeMbAuxTest)\.|openh264\.EncoderInitTest\.JustInit$)'
+      - name: Install and relocate
+        run: |
+          cmake --install "$RUNNER_TEMP/arm32-build"
+          mv "$RUNNER_TEMP/OpenH264 stage" "$RUNNER_TEMP/OpenH264 install"
+      - name: Configure installed ARM32 consumers
+        run: |
+          export PKG_CONFIG_PATH="$RUNNER_TEMP/OpenH264 install/lib/pkgconfig"
+          pkg-config --static --cflags --libs openh264
+          cmake -S test/cmake/consumer -B "$RUNNER_TEMP/arm32-consumer" -G Ninja \
+            "-DCMAKE_TOOLCHAIN_FILE=$GITHUB_WORKSPACE/cmake/toolchains/linux-armv7-gnueabihf.cmake" \
+            "-DCMAKE_C_COMPILER=$CC" "-DCMAKE_CXX_COMPILER=$CXX" \
+            "-DCMAKE_CROSSCOMPILING_EMULATOR=$EMULATOR" "-DCMAKE_BUILD_TYPE=$CONFIGURATION" \
+            "-DCMAKE_FIND_ROOT_PATH=$RUNNER_TEMP/OpenH264 install" \
+            "-DCMAKE_PREFIX_PATH=$RUNNER_TEMP/OpenH264 install" -DOPENH264_EXPECTED_ARCH=arm32
+      - name: Verify installed runtime, NEON execution, and ELF ABI
+        run: |
+          cmake --build "$RUNNER_TEMP/arm32-consumer" --parallel 4
+          ctest --test-dir "$RUNNER_TEMP/arm32-consumer" --output-on-failure --no-tests=error
+          cmake "-DENCODER=$RUNNER_TEMP/OpenH264 install/bin/h264enc" \
+            "-DDECODER=$RUNNER_TEMP/OpenH264 install/bin/h264dec" "-DEMULATOR=$EMULATOR" \
+            "-DINPUT=$GITHUB_WORKSPACE/res/CiscoVT2people_160x96_6fps.yuv" \
+            "-DOUTPUT_DIR=$RUNNER_TEMP/arm32-console" -P test/cmake/console_roundtrip.cmake
+      - name: Package artifacts
+        run: tar -czf "$RUNNER_TEMP/openh264-arm32.tar.gz" -C "$RUNNER_TEMP/OpenH264 install" .
+      - name: Upload installed artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: openh264-linux-arm32-${{ matrix.compiler }}-${{ matrix.configuration }}
+          path: ${{ runner.temp }}/openh264-arm32.tar.gz
+          if-no-files-found: error
+      - name: Upload failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: diagnostics-arm32-${{ matrix.compiler }}-${{ matrix.configuration }}
+          path: |
+            ${{ runner.temp }}/arm32-build/CMakeFiles/CMakeConfigureLog.yaml
+            ${{ runner.temp }}/arm32-build/Testing/Temporary
+            ${{ runner.temp }}/arm32-consumer/CMakeFiles/CMakeConfigureLog.yaml
+            ${{ runner.temp }}/arm32-consumer/Testing/Temporary

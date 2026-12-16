@@ -1,0 +1,148 @@
+name: Linux CMake
+
+on:
+  push:
+    branches: [ci/native-cmake-windows]
+    paths:
+      - CMakeLists.txt
+      - cmake/**
+      - codec/**
+      - test/**
+      - res/**
+      - .github/workflows/cmake-linux.yml
+  pull_request:
+    paths:
+      - CMakeLists.txt
+      - cmake/**
+      - codec/**
+      - test/**
+      - res/**
+      - .github/workflows/cmake-linux.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: ${{ matrix.arch }}-${{ matrix.compiler }}-${{ matrix.configuration }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        arch: [x86_64, x86, arm64]
+        compiler: [gcc, clang]
+        configuration: [Debug, Release]
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: x86
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+          - compiler: gcc
+            cc: gcc
+            cxx: g++
+            generator: Ninja
+          - compiler: clang
+            cc: clang
+            cxx: clang++
+            generator: Unix Makefiles
+    defaults:
+      run:
+        shell: bash
+    env:
+      ARCH: ${{ matrix.arch }}
+      CC: ${{ matrix.cc }}
+      CXX: ${{ matrix.cxx }}
+      GENERATOR: ${{ matrix.generator }}
+      CONFIGURATION: ${{ matrix.configuration }}
+      LC_ALL: C
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install build tools
+        run: |
+          packages=(build-essential clang cmake ninja-build pkg-config)
+          if [[ "$ARCH" != arm64 ]]; then packages+=(nasm); fi
+          if [[ "$ARCH" == x86 ]]; then packages+=(g++-multilib); fi
+          sudo apt-get update -qq
+          sudo apt-get install -y "${packages[@]}"
+      - name: Verify runner and compiler
+        run: |
+          expected=x86_64
+          if [[ "$ARCH" == arm64 ]]; then expected=aarch64; fi
+          if [[ "$(uname -m)" != "$expected" ]]; then
+            echo "Expected $expected runner, got $(uname -m)" >&2
+            exit 1
+          fi
+          "$CC" --version
+          "$CXX" --version
+          cmake --version
+      - name: Obtain upstream test dependency
+        run: git clone --depth 1 --branch v1.15.2 https://github.com/google/googletest.git gtest
+      - name: Configure
+        run: |
+          flags=()
+          if [[ "$ARCH" == x86 ]]; then
+            flags+=(-DCMAKE_C_FLAGS=-m32 -DCMAKE_CXX_FLAGS=-m32)
+          fi
+          cmake -S . -B "$RUNNER_TEMP/openh264-build" -G "$GENERATOR" \
+            "-DCMAKE_BUILD_TYPE=$CONFIGURATION" "-DCMAKE_C_COMPILER=$CC" "-DCMAKE_CXX_COMPILER=$CXX" \
+            "-DCMAKE_INSTALL_PREFIX=$RUNNER_TEMP/OpenH264 stage" -DCMAKE_INSTALL_LIBDIR=lib \
+            -DBUILD_TESTING=ON -DOPENH264_BUILD_CONSOLE=ON -DOPENH264_BUILD_UNIT_TESTS=ON "${flags[@]}"
+      - name: Build
+        run: cmake --build "$RUNNER_TEMP/openh264-build" --parallel 4
+      - name: Run codec, console, and unit tests
+        run: ctest --test-dir "$RUNNER_TEMP/openh264-build" --output-on-failure --no-tests=error --timeout 180
+      - name: Install and relocate
+        run: |
+          cmake --install "$RUNNER_TEMP/openh264-build"
+          mv "$RUNNER_TEMP/OpenH264 stage" "$RUNNER_TEMP/OpenH264 install"
+          export PKG_CONFIG_PATH="$RUNNER_TEMP/OpenH264 install/lib/pkgconfig"
+          pkg-config --validate openh264
+          pkg-config --static --cflags --libs openh264
+      - name: Configure independent installed consumers
+        run: |
+          flags=()
+          if [[ "$ARCH" == x86 ]]; then
+            flags+=(-DCMAKE_C_FLAGS=-m32 -DCMAKE_CXX_FLAGS=-m32)
+          fi
+          export PKG_CONFIG_PATH="$RUNNER_TEMP/OpenH264 install/lib/pkgconfig"
+          cmake -S test/cmake/consumer -B "$RUNNER_TEMP/openh264-consumer" -G "$GENERATOR" \
+            "-DCMAKE_BUILD_TYPE=$CONFIGURATION" "-DCMAKE_C_COMPILER=$CC" "-DCMAKE_CXX_COMPILER=$CXX" \
+            "-DOPENH264_EXPECTED_ARCH=$ARCH" "-DCMAKE_PREFIX_PATH=$RUNNER_TEMP/OpenH264 install" "${flags[@]}"
+      - name: Build and run C/C++ and pkg-config consumers
+        run: |
+          cmake --build "$RUNNER_TEMP/openh264-consumer" --parallel 4
+          ctest --test-dir "$RUNNER_TEMP/openh264-consumer" --output-on-failure --no-tests=error
+          cmake "-DENCODER=$RUNNER_TEMP/OpenH264 install/bin/h264enc" \
+            "-DDECODER=$RUNNER_TEMP/OpenH264 install/bin/h264dec" \
+            "-DINPUT=$GITHUB_WORKSPACE/res/CiscoVT2people_160x96_6fps.yuv" \
+            "-DOUTPUT_DIR=$RUNNER_TEMP/installed-console" -P test/cmake/console_roundtrip.cmake
+      - name: Package artifacts
+        run: |
+          tar -czf "$RUNNER_TEMP/openh264-linux.tar.gz" -C "$RUNNER_TEMP/OpenH264 install" .
+      - name: Upload installed artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: openh264-linux-${{ matrix.arch }}-${{ matrix.compiler }}-${{ matrix.configuration }}
+          path: ${{ runner.temp }}/openh264-linux.tar.gz
+          if-no-files-found: error
+      - name: Upload failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: diagnostics-linux-${{ matrix.arch }}-${{ matrix.compiler }}-${{ matrix.configuration }}
+          path: |
+            ${{ runner.temp }}/openh264-build/CMakeFiles/CMakeConfigureLog.yaml
+            ${{ runner.temp }}/openh264-build/Testing/Temporary
+            ${{ runner.temp }}/openh264-consumer/CMakeFiles/CMakeConfigureLog.yaml
+            ${{ runner.temp }}/openh264-consumer/Testing/Temporary

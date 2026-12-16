@@ -1,0 +1,113 @@
+name: Windows CMake
+
+on:
+  push:
+    branches: [feature/native-cmake-build, ci/native-cmake-windows]
+    paths:
+      - CMakeLists.txt
+      - cmake/**
+      - codec/**
+      - test/**
+      - openh264.def
+      - openh264.rc
+      - .github/workflows/cmake-windows.yml
+  pull_request:
+    paths:
+      - CMakeLists.txt
+      - cmake/**
+      - codec/**
+      - test/**
+      - openh264.def
+      - openh264.rc
+      - .github/workflows/cmake-windows.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: ${{ matrix.platform }}-${{ matrix.configuration }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        configuration: [Debug, Release]
+        platform: [x64, Win32, ARM64]
+        include:
+          - platform: x64
+            runner: windows-2022
+          - platform: Win32
+            runner: windows-2022
+          - platform: ARM64
+            runner: windows-11-arm
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install NASM
+        if: matrix.platform != 'ARM64'
+        run: |
+          choco install nasm --yes --no-progress
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "C:\Program Files\NASM" >> $env:GITHUB_PATH
+      - name: Obtain upstream test dependency
+        run: git clone --depth 1 --branch v1.15.2 https://github.com/google/googletest.git gtest
+      - name: Select installed Visual Studio generator
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $raw = & $vswhere -latest -products '*' -format json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $vs = @($raw | ConvertFrom-Json)[0]
+          if (!$vs) { throw 'No Visual Studio installation was found.' }
+          $major = ([version]$vs.installationVersion).Major
+          $raw = cmake -E capabilities
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $generators = @((($raw | ConvertFrom-Json).generators) |
+            Where-Object { $_.name -match "^Visual Studio $major " })
+          if ($generators.Count -ne 1) { throw "No matching CMake generator for Visual Studio $major." }
+          "OPENH264_CI_GENERATOR=$($generators[0].name)" >> $env:GITHUB_ENV
+      - name: Configure
+        run: |
+          cmake -S . -B build -G "$env:OPENH264_CI_GENERATOR" -A "${{ matrix.platform }}" `
+            -DBUILD_TESTING=ON -DOPENH264_BUILD_CONSOLE=ON -DOPENH264_BUILD_UNIT_TESTS=ON `
+            "-DCMAKE_INSTALL_PREFIX=$env:RUNNER_TEMP/OpenH264 install"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (!(Test-Path build/OpenH264.sln) -and !(Test-Path build/OpenH264.slnx)) {
+            throw 'CMake did not generate a Visual Studio solution.'
+          }
+      - name: Build
+        run: cmake --build build --config "${{ matrix.configuration }}" --parallel 4
+      - name: Run codec, console, and unit tests
+        run: ctest --test-dir build -C "${{ matrix.configuration }}" --output-on-failure --timeout 180
+      - name: Install
+        run: cmake --install build --config "${{ matrix.configuration }}"
+      - name: Configure installed-library consumers
+        run: |
+          cmake -S test/cmake/consumer -B consumer-build -G "$env:OPENH264_CI_GENERATOR" `
+            -A "${{ matrix.platform }}" "-DCMAKE_PREFIX_PATH=$env:RUNNER_TEMP/OpenH264 install"
+      - name: Build installed-library consumers
+        run: cmake --build consumer-build --config "${{ matrix.configuration }}" --parallel 4
+      - name: Verify import libraries and DLL loading
+        run: ctest --test-dir consumer-build -C "${{ matrix.configuration }}" --output-on-failure
+      - name: Upload installed artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: openh264-windows-${{ matrix.platform }}-${{ matrix.configuration }}
+          path: ${{ runner.temp }}/OpenH264 install
+          if-no-files-found: error
+      - name: Upload failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: diagnostics-${{ matrix.platform }}-${{ matrix.configuration }}
+          path: |
+            build/CMakeFiles/CMakeConfigureLog.yaml
+            build/Testing/Temporary
+            consumer-build/CMakeFiles/CMakeConfigureLog.yaml
+            consumer-build/Testing/Temporary

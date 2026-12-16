@@ -1,0 +1,152 @@
+name: MinGW CMake
+
+on:
+  push:
+    branches: [ci/native-cmake-windows]
+    paths:
+      - CMakeLists.txt
+      - cmake/**
+      - codec/**
+      - test/**
+      - res/**
+      - openh264.def
+      - openh264.rc
+      - .github/workflows/cmake-mingw.yml
+  pull_request:
+    paths:
+      - CMakeLists.txt
+      - cmake/**
+      - codec/**
+      - test/**
+      - res/**
+      - openh264.def
+      - openh264.rc
+      - .github/workflows/cmake-mingw.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mingw:
+    name: ${{ matrix.arch }}-${{ matrix.configuration }}
+    runs-on: windows-2022
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        arch: [x64, x86]
+        configuration: [Debug, Release]
+        include:
+          - arch: x64
+            msystem: UCRT64
+            package_prefix: mingw-w64-ucrt-x86_64
+            triplet: x86_64-w64-mingw32
+          - arch: x86
+            msystem: MINGW32
+            package_prefix: mingw-w64-i686
+            triplet: i686-w64-mingw32
+    defaults:
+      run:
+        shell: msys2 {0}
+    env:
+      CONFIGURATION: ${{ matrix.configuration }}
+      EXPECTED_TRIPLET: ${{ matrix.triplet }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: ${{ matrix.msystem }}
+          update: true
+          install: >-
+            git
+            nasm
+            ${{ matrix.package_prefix }}-gcc
+            ${{ matrix.package_prefix }}-pkgconf
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+      - name: Verify target compiler and host tools
+        run: |
+          set -euo pipefail
+          gcc --version
+          if [[ "$(gcc -dumpmachine)" != "$EXPECTED_TRIPLET" ]]; then
+            echo "Unexpected GCC target: $(gcc -dumpmachine)" >&2
+            exit 1
+          fi
+          /ucrt64/bin/cmake --version
+          /ucrt64/bin/ninja --version
+          nasm -v
+      - name: Obtain upstream test dependency
+        run: git clone --depth 1 --branch v1.15.2 https://github.com/google/googletest.git gtest
+      - name: Configure
+        run: |
+          set -euo pipefail
+          /ucrt64/bin/cmake -S . -B build-mingw -G Ninja \
+            "-DCMAKE_C_COMPILER=$(cygpath -m "$MINGW_PREFIX/bin/gcc.exe")" \
+            "-DCMAKE_CXX_COMPILER=$(cygpath -m "$MINGW_PREFIX/bin/g++.exe")" \
+            "-DCMAKE_RC_COMPILER=$(cygpath -m "$MINGW_PREFIX/bin/windres.exe")" \
+            "-DCMAKE_MAKE_PROGRAM=$(cygpath -m /ucrt64/bin/ninja.exe)" \
+            "-DCMAKE_BUILD_TYPE=$CONFIGURATION" \
+            "-DCMAKE_INSTALL_PREFIX=$(cygpath -m "$RUNNER_TEMP")/OpenH264 stage" \
+            -DBUILD_TESTING=ON -DOPENH264_BUILD_CONSOLE=ON -DOPENH264_BUILD_UNIT_TESTS=ON
+      - name: Build libraries, console tools, and unit tests
+        run: /ucrt64/bin/cmake --build build-mingw --parallel 4
+      - name: Run codec, console, and unit tests
+        run: /ucrt64/bin/ctest --test-dir build-mingw --output-on-failure --no-tests=error --timeout 180
+      - name: Install and relocate the package
+        run: |
+          set -euo pipefail
+          /ucrt64/bin/cmake --install build-mingw
+          temporary="$(cygpath -u "$RUNNER_TEMP")"
+          mv "$temporary/OpenH264 stage" "$temporary/OpenH264 install"
+          export PKG_CONFIG_PATH="$temporary/OpenH264 install/lib/pkgconfig"
+          pkg-config --validate openh264 openh264-static
+          pkg-config --cflags --libs openh264
+          pkg-config --static --cflags --libs openh264-static
+      - name: Configure installed C/C++ and pkg-config consumers
+        run: |
+          set -euo pipefail
+          temporary="$(cygpath -u "$RUNNER_TEMP")"
+          export PKG_CONFIG_PATH="$temporary/OpenH264 install/lib/pkgconfig"
+          /ucrt64/bin/cmake -S test/cmake/consumer -B consumer-mingw -G Ninja \
+            "-DCMAKE_C_COMPILER=$(cygpath -m "$MINGW_PREFIX/bin/gcc.exe")" \
+            "-DCMAKE_CXX_COMPILER=$(cygpath -m "$MINGW_PREFIX/bin/g++.exe")" \
+            "-DCMAKE_MAKE_PROGRAM=$(cygpath -m /ucrt64/bin/ninja.exe)" \
+            "-DCMAKE_BUILD_TYPE=$CONFIGURATION" \
+            "-DCMAKE_PREFIX_PATH=$(cygpath -m "$RUNNER_TEMP")/OpenH264 install" \
+            "-DPKG_CONFIG_EXECUTABLE=$(cygpath -m "$MINGW_PREFIX/bin/pkg-config.exe")"
+      - name: Build installed-library consumers
+        run: /ucrt64/bin/cmake --build consumer-mingw --parallel 4
+      - name: Verify static links, DLL loading, and PE artifacts
+        run: |
+          set -euo pipefail
+          /ucrt64/bin/ctest --test-dir consumer-mingw --output-on-failure --no-tests=error
+          prefix="$(cygpath -u "$RUNNER_TEMP")/OpenH264 install"
+          /ucrt64/bin/cmake "-DENCODER=$(cygpath -m "$prefix/bin/h264enc.exe")" \
+            "-DDECODER=$(cygpath -m "$prefix/bin/h264dec.exe")" \
+            "-DINPUT=$(cygpath -m "$PWD/res/CiscoVT2people_160x96_6fps.yuv")" \
+            "-DOUTPUT_DIR=$(cygpath -m "$RUNNER_TEMP")/installed-console-roundtrip" \
+            -P test/cmake/console_roundtrip.cmake
+      - name: Upload installed artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: openh264-mingw-${{ matrix.arch }}-${{ matrix.configuration }}
+          path: ${{ runner.temp }}/OpenH264 install
+          if-no-files-found: error
+      - name: Upload failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: diagnostics-mingw-${{ matrix.arch }}-${{ matrix.configuration }}
+          path: |
+            build-mingw/CMakeFiles/CMakeConfigureLog.yaml
+            build-mingw/Testing/Temporary
+            consumer-mingw/CMakeFiles/CMakeConfigureLog.yaml
+            consumer-mingw/Testing/Temporary
