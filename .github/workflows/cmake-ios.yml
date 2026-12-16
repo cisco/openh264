@@ -1,0 +1,127 @@
+name: iOS CMake
+
+on:
+  push:
+    branches: [ci/native-cmake-windows]
+    paths:
+      - CMakeLists.txt
+      - cmake/**
+      - codec/**
+      - test/**
+      - .github/workflows/cmake-ios.yml
+  pull_request:
+    paths:
+      - CMakeLists.txt
+      - cmake/**
+      - codec/**
+      - test/**
+      - .github/workflows/cmake-ios.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ios:
+    name: ${{ matrix.platform }}-${{ matrix.configuration }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        platform: [device-arm64, simulator-arm64, simulator-x86_64]
+        configuration: [Debug, Release]
+        include:
+          - platform: device-arm64
+            runner: macos-15
+            sdk: iphoneos
+            arch: arm64
+          - platform: simulator-arm64
+            runner: macos-15
+            sdk: iphonesimulator
+            arch: arm64
+          - platform: simulator-x86_64
+            runner: macos-15-intel
+            sdk: iphonesimulator
+            arch: x86_64
+    defaults:
+      run:
+        shell: bash
+    env:
+      SDK: ${{ matrix.sdk }}
+      ARCH: ${{ matrix.arch }}
+      CONFIGURATION: ${{ matrix.configuration }}
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify tools and runtime
+        run: |
+          xcodebuild -version
+          xcrun --sdk "$SDK" --show-sdk-path
+          cmake --version
+          if [[ "$ARCH" == x86_64 ]]; then
+            if ! command -v nasm >/dev/null; then brew install nasm; fi
+            nasm -v
+          fi
+          if [[ "$SDK" == iphonesimulator ]]; then
+            test "$(uname -m)" = "$ARCH"
+            xcrun simctl list runtimes
+          fi
+      - name: Configure library targets
+        run: |
+          cmake -S . -B "$RUNNER_TEMP/ios-build" -G Xcode \
+            -DCMAKE_SYSTEM_NAME=iOS "-DCMAKE_OSX_SYSROOT=$SDK" \
+            "-DCMAKE_OSX_ARCHITECTURES=$ARCH" -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
+            "-DCMAKE_INSTALL_PREFIX=$RUNNER_TEMP/OpenH264 stage"
+      - name: Build generated Xcode project
+        run: |
+          xcodebuild -project "$RUNNER_TEMP/ios-build/OpenH264.xcodeproj" \
+            -target ALL_BUILD -configuration "$CONFIGURATION" -jobs 4 -quiet \
+            2>&1 | tee "$RUNNER_TEMP/ios-build/build.log"
+      - name: Install and relocate libraries
+        run: |
+          cmake --install "$RUNNER_TEMP/ios-build" --config "$CONFIGURATION"
+          mv "$RUNNER_TEMP/OpenH264 stage" "$RUNNER_TEMP/OpenH264 install"
+          test "$(plutil -extract CFBundleVersion raw -o - \
+            "$RUNNER_TEMP/OpenH264 install/lib/openh264.framework/Info.plist")" = 2.7.0
+      - name: Build independent installed-library applications
+        run: |
+          cmake -S test/cmake/ios -B "$RUNNER_TEMP/ios-consumer" -G Xcode \
+            -DCMAKE_SYSTEM_NAME=iOS "-DCMAKE_OSX_SYSROOT=$SDK" \
+            "-DCMAKE_OSX_ARCHITECTURES=$ARCH" -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
+            "-DCMAKE_FIND_ROOT_PATH=$RUNNER_TEMP/OpenH264 install" \
+            "-DCMAKE_PREFIX_PATH=$RUNNER_TEMP/OpenH264 install"
+          cmake --build "$RUNNER_TEMP/ios-consumer" --config "$CONFIGURATION" --parallel 4
+      - name: Verify SDK platform and static/framework linkage
+        run: |
+          ctest --test-dir "$RUNNER_TEMP/ios-consumer" -C "$CONFIGURATION" \
+            --output-on-failure --no-tests=error
+      - name: Run C/C++ codec consumers in iOS Simulator
+        if: matrix.sdk == 'iphonesimulator'
+        run: bash test/cmake/ios/run-simulator.sh "$RUNNER_TEMP/ios-consumer/$CONFIGURATION/apps.txt"
+      - name: Package artifacts
+        run: tar -czf "$RUNNER_TEMP/openh264-ios.tar.gz" -C "$RUNNER_TEMP/OpenH264 install" .
+      - name: Upload installed artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: openh264-ios-${{ matrix.platform }}-${{ matrix.configuration }}
+          path: ${{ runner.temp }}/openh264-ios.tar.gz
+          if-no-files-found: error
+      - name: Upload failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: diagnostics-ios-${{ matrix.platform }}-${{ matrix.configuration }}
+          path: |
+            ${{ runner.temp }}/ios-build/CMakeFiles/CMakeConfigureLog.yaml
+            ${{ runner.temp }}/ios-build/build.log
+            ${{ runner.temp }}/ios-consumer/CMakeFiles/CMakeConfigureLog.yaml
+            ${{ runner.temp }}/ios-consumer/Testing/Temporary

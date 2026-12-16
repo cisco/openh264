@@ -12,8 +12,19 @@ include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 find_package(Threads REQUIRED)
 
-option(OPENH264_BUILD_CONSOLE "Build the upstream h264enc and h264dec tools" ON)
+set(openh264_desktop_tools_default ON)
+if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
+  set(openh264_desktop_tools_default OFF)
+endif()
+option(OPENH264_BUILD_CONSOLE "Build the upstream h264enc and h264dec tools" ${openh264_desktop_tools_default})
 option(OPENH264_BUILD_UNIT_TESTS "Build the upstream GoogleTest suite" OFF)
+option(BUILD_TESTING "Build the testing tree" ${openh264_desktop_tools_default})
+if(CMAKE_SYSTEM_NAME STREQUAL "iOS" AND
+   (OPENH264_BUILD_CONSOLE OR OPENH264_BUILD_UNIT_TESTS OR BUILD_TESTING))
+  message(FATAL_ERROR
+    "iOS builds library targets only. Disable BUILD_TESTING, OPENH264_BUILD_CONSOLE "
+    "and OPENH264_BUILD_UNIT_TESTS; test the installed libraries in an iOS application.")
+endif()
 
 add_library(openh264_common OBJECT
   codec/common/src/common_tables.cpp
@@ -258,6 +269,10 @@ function(openh264_configure_target target)
   )
   target_compile_features(${target} PRIVATE cxx_std_17)
   target_compile_definitions(${target} PRIVATE ${openh264_arch_definitions})
+  if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
+    target_compile_definitions(${target} PRIVATE APPLE_IOS)
+    set_target_properties(${target} PROPERTIES XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED NO)
+  endif()
   if(openh264_arch STREQUAL "arm32")
     target_compile_options(${target} PRIVATE -march=armv7-a -mfpu=neon)
   endif()
@@ -297,6 +312,12 @@ foreach(kind IN ITEMS static shared)
     LINKER_LANGUAGE CXX
   )
 endforeach()
+set(openh264_public_headers
+  codec/api/wels/codec_api.h
+  codec/api/wels/codec_app_def.h
+  codec/api/wels/codec_def.h
+  codec/api/wels/codec_ver.h
+)
 if(WIN32)
   target_sources(openh264_shared PRIVATE openh264.def openh264.rc)
   set_target_properties(openh264_shared PROPERTIES
@@ -316,6 +337,17 @@ elseif(APPLE)
     MACOSX_RPATH ON
     INSTALL_NAME_DIR "@rpath"
   )
+  if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
+    set_target_properties(openh264_shared PROPERTIES
+      FRAMEWORK TRUE
+      MACOSX_FRAMEWORK_IDENTIFIER org.openh264.openh264
+      MACOSX_FRAMEWORK_BUNDLE_NAME openh264
+      MACOSX_FRAMEWORK_BUNDLE_VERSION "${PROJECT_VERSION}"
+      MACOSX_FRAMEWORK_SHORT_VERSION_STRING "${PROJECT_VERSION}"
+      PUBLIC_HEADER "${openh264_public_headers}"
+    )
+    target_sources(openh264_shared PRIVATE ${openh264_public_headers})
+  endif()
 else()
   set_target_properties(openh264_shared PROPERTIES VERSION "${PROJECT_VERSION}" SOVERSION 8)
   target_link_libraries(openh264_static INTERFACE "$<$<LINK_LANGUAGE:C>:stdc++>")
@@ -331,17 +363,14 @@ install(TARGETS openh264_static openh264_shared EXPORT OpenH264Targets
   ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}"
   LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
   RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
+  FRAMEWORK DESTINATION "${CMAKE_INSTALL_LIBDIR}"
 )
 if(MSVC)
   install(FILES "$<TARGET_PDB_FILE:openh264_shared>"
     DESTINATION "${CMAKE_INSTALL_BINDIR}" CONFIGURATIONS Debug RelWithDebInfo
   )
 endif()
-install(FILES
-  codec/api/wels/codec_api.h
-  codec/api/wels/codec_app_def.h
-  codec/api/wels/codec_def.h
-  codec/api/wels/codec_ver.h
+install(FILES ${openh264_public_headers}
   DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/wels"
 )
 
@@ -372,7 +401,7 @@ foreach(dir IN ITEMS LIBDIR INCLUDEDIR)
     set(OPENH264_PC_${dir} "\${prefix}/${CMAKE_INSTALL_${dir}}")
   endif()
 endforeach()
-set(OPENH264_PC_LIBRARY openh264)
+set(OPENH264_PC_LIBS "-L\"\${libdir}\" -lopenh264")
 set(OPENH264_PC_LIBS_PRIVATE "-lc++ ${CMAKE_THREAD_LIBS_INIT}")
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   set(OPENH264_PC_LIBS_PRIVATE "-lstdc++ -lm -pthread -Wl,-z,noexecstack")
@@ -387,7 +416,13 @@ if(WIN32)
   install(FILES "${CMAKE_CURRENT_BINARY_DIR}/openh264-static.pc"
     DESTINATION "${CMAKE_INSTALL_LIBDIR}/pkgconfig"
   )
-  set(OPENH264_PC_LIBRARY openh264_dll)
+  set(OPENH264_PC_LIBS "-L\"\${libdir}\" -lopenh264_dll")
+elseif(CMAKE_SYSTEM_NAME STREQUAL "iOS")
+  configure_file(cmake/openh264.pc.in "${CMAKE_CURRENT_BINARY_DIR}/openh264-static.pc" @ONLY)
+  install(FILES "${CMAKE_CURRENT_BINARY_DIR}/openh264-static.pc"
+    DESTINATION "${CMAKE_INSTALL_LIBDIR}/pkgconfig"
+  )
+  set(OPENH264_PC_LIBS "-F\"\${libdir}\" -framework openh264")
 endif()
 configure_file(cmake/openh264.pc.in "${CMAKE_CURRENT_BINARY_DIR}/openh264.pc" @ONLY)
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/openh264.pc"
