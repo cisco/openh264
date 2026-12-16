@@ -135,6 +135,13 @@ elif system == 'windows'
   elif cpu_family == 'aarch64'
     asm_format = 'armasm'
     asm_args += ['-nologo', '-DHAVE_NEON_AARCH64']
+    if cpp.get_id() == 'msvc'
+      # The aarch64 assembly requires this define, which is predefined by
+      # GCC and Clang.
+      asm_args += ['-D__aarch64__']
+      add_project_arguments('-D__aarch64__', language: 'c')
+      add_project_arguments('-D__aarch64__', language: 'cpp')
+    endif
     asm_inc = join_paths(meson.current_source_dir(), 'codec', 'common', 'arm64', '')
   else
     error('FIXME: unhandled CPU family @0@ for Windows'.format(cpu_family))
