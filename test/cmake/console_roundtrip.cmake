@@ -14,7 +14,7 @@ set(decoded "${OUTPUT_DIR}/console.yuv")
 file(REMOVE "${bitstream}" "${decoded}")
 
 execute_process(
-  COMMAND "${ENCODER}" -org "${INPUT}" -bf "${bitstream}"
+  COMMAND ${EMULATOR} "${ENCODER}" -org "${INPUT}" -bf "${bitstream}"
     -sw 160 -sh 96 -numl 1 -dw 0 160 -dh 0 96
     -frin 6 -frout 0 6 -numtl 1 -frms 4 -rc -1 -threadIdc 1
   RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE error
@@ -28,7 +28,7 @@ if(bitstream_size EQUAL 0)
 endif()
 
 execute_process(
-  COMMAND "${DECODER}" "${bitstream}" "${decoded}"
+  COMMAND ${EMULATOR} "${DECODER}" "${bitstream}" "${decoded}"
   RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE error
 )
 if(NOT result STREQUAL "0" OR NOT EXISTS "${decoded}")

@@ -12,6 +12,8 @@ elseif(ARCH STREQUAL "x86")
   set(machine "Intel 80386")
 elseif(ARCH STREQUAL "arm64")
   set(machine "AArch64")
+elseif(ARCH STREQUAL "arm32")
+  set(machine "ARM")
 else()
   message(FATAL_ERROR "Unsupported Linux test architecture: ${ARCH}")
 endif()
@@ -49,6 +51,15 @@ foreach(file IN ITEMS SHARED STATIC C_SHARED CPP_SHARED PC_SHARED C_STATIC CPP_S
     endif()
   endif()
 endforeach()
+
+if(ARCH STREQUAL "arm32")
+  inspect(attributes "${READELF}" -A "${SHARED}")
+  if(NOT attributes MATCHES "Tag_CPU_arch: v7" OR
+     NOT attributes MATCHES "Tag_Advanced_SIMD_arch: NEON" OR
+     NOT attributes MATCHES "Tag_ABI_VFP_args: VFP registers")
+    message(FATAL_ERROR "Expected ARMv7/NEON hard-float attributes:\n${attributes}")
+  endif()
+endif()
 
 inspect(dynamic "${READELF}" -d "${SHARED}")
 if(NOT dynamic MATCHES "SONAME[^\r\n]*\\[libopenh264\\.so\\.8\\]")

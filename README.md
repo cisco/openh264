@@ -510,11 +510,12 @@ Using CMake on Linux
 --------------------
 
 The native Linux build supports GCC and Clang (with the default libstdc++ runtime)
-on x86_64, x86, and ARM64/AArch64. It requires CMake 3.20 or newer. NASM is required
-for x86/x86_64; ARM64 uses the compiler's assembler and the upstream NEON sources.
+on x86_64, x86, ARM64/AArch64, and ARM32/ARMv7. It requires CMake 3.20 or newer.
+NASM is required for x86/x86_64; ARM uses the compiler's assembler and the upstream
+NEON sources.
 Both Debug and Release preserve architecture-specific assembly and CPU dispatch.
 The compiler target, including `-m32`, determines the architecture, not the host.
-ARM32 and other Linux architectures are not yet supported by this CMake build.
+Other Linux architectures are not yet supported by this CMake build.
 
 Example for Debian/Ubuntu on x86_64:
 
@@ -558,6 +559,49 @@ the original unit and console tests, relocate the installation, and execute
 C/C++ and pkg-config static/shared consumers. ELF checks verify architecture,
 SONAME, symlinks, exports, link modes, and absence of text relocations/executable
 stacks. Uploaded tar archives preserve the library symlinks.
+
+[Linux ARM32 CI](.github/workflows/cmake-linux-arm32.yml) cross-builds ARMv7
+hard-float libraries with GCC and Clang in Debug and Release on ARM64 Linux
+hosts, then runs selected original API/codec/SIMD tests and installed consumers
+through QEMU's Cortex-A15 model. A dedicated check invokes a NEON assembly
+routine directly, so passing cannot merely mean CPU dispatch selected pure C.
+The remaining original tests are compiled and discoverable but are not all run
+in this cross-emulated matrix. ELF checks include ARM32, hard-float ABI, NEON
+attributes and the existing SONAME/PIC/linkage assertions. This is QEMU coverage,
+not physical ARM32 hardware validation.
+
+### Linux ARM32 / ARMv7
+
+The ARM32 entry detects `__arm__`, defines `HAVE_NEON`, and compiles the original
+17 ARM assembly sources with ARMv7-A/NEON enabled. It targets ARMv7 processors
+with NEON; ARMv5/ARMv6 and non-NEON CPUs are outside this build configuration.
+The compiler/toolchain determines the float ABI; the library does not override
+it with a global `-mfloat-abi` flag. Native ARMv7 builds use the normal Linux
+commands above.
+
+For a Debian/Ubuntu cross-build using the hard-float ABI:
+
+``` shell
+sudo apt-get install cmake ninja-build g++-arm-linux-gnueabihf qemu-user pkg-config
+cmake -S . -B ../cmake-linux-arm32 -G Ninja \
+  -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/linux-armv7-gnueabihf.cmake \
+  -DCMAKE_BUILD_TYPE=Release -DOPENH264_BUILD_UNIT_TESTS=ON \
+  '-DCMAKE_CROSSCOMPILING_EMULATOR=qemu-arm;-cpu;cortex-a15;-L;/usr/arm-linux-gnueabihf' \
+  -DCMAKE_INSTALL_PREFIX="$PWD/../install-linux-arm32"
+cmake --build ../cmake-linux-arm32 --parallel 4
+ctest --test-dir ../cmake-linux-arm32 --output-on-failure
+cmake --install ../cmake-linux-arm32
+```
+
+As with other architectures, enabling unit tests requires the GoogleTest checkout
+described above. For Clang, install Clang and pass `-DCMAKE_C_COMPILER=clang
+-DCMAKE_CXX_COMPILER=clang++` in a new build directory; the GCC cross packages
+still supply the target headers and runtime libraries. For a different sysroot
+or soft-float ABI, provide your own CMake toolchain instead of the armhf example.
+No emulator is needed just to compile/install; it is required to run ARM binaries
+on a non-ARM32 host. Console round-trip tests, smoke tests and GoogleTest discovery
+use `CMAKE_CROSSCOMPILING_EMULATOR`. QEMU verification is not ARM32 hardware or
+performance validation; its view of `/proc/cpuinfo` can differ from a real device.
 
 Using the Source
 ----------------
