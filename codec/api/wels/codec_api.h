@@ -120,7 +120,7 @@ typedef unsigned char bool;
   *  //for Parsing only
   *  iRet = pSvcDecoder->DecodeParser(pBuf, iSize, &sDstParseInfo);
   *  //decode failed
-  *  If (iRet != 0){
+  *  if (iRet != 0){
   *      //error handling (RequestIDR or something like that)
   *  }
   *  //for Decoding only, pData can be used for render.
@@ -128,13 +128,16 @@ typedef unsigned char bool;
   *      //output handling (pData[0], pData[1], pData[2])
   *  }
   * //for Parsing only, sDstParseInfo can be used for, e.g., HW decoding
-  *  if (sDstBufInfo.iNalNum > 0){
+  *  if (sDstParseInfo.iNalNum > 0){
   *      //Hardware decoding sDstParseInfo;
   *  }
   *  //no-delay decoding can be realized by directly calling DecodeFrameNoDelay(), which is the recommended usage.
-  *  //no-delay decoding can also be realized by directly calling DecodeFrame2() again with NULL input, as in the following. In this case, decoder would immediately reconstruct the input data. This can also be used similarly for Parsing only. Consequent decoding error and output indication should also be considered as above.
+  *  //no-delay decoding can also be realized by directly calling DecodeFrame2() again with NULL input, as in the following. In this case, decoder would immediately reconstruct the input data. Consequent decoding error and output indication should also be considered as above.
   *  iRet = pSvcDecoder->DecodeFrame2(NULL, 0, pData, &sDstBufInfo);
   *  //judge iRet, sDstBufInfo.iBufferStatus ...
+  *  //for Parsing only, call DecodeParser() again with NULL input.
+  *  iRet = pSvcDecoder->DecodeParser(NULL, 0, &sDstParseInfo);
+  *  //check iRet and sDstParseInfo.iNalNum again.
   * @endcode
   *
   * Step 6:uninitialize the decoder and memory free
@@ -144,7 +147,7 @@ typedef unsigned char bool;
   *
   * Step 7:destroy the decoder
   * @code
-  *  DestroyDecoder(pSvcDecoder);
+  *  WelsDestroyDecoder(pSvcDecoder);
   * @endcode
   *
 */
@@ -191,7 +194,7 @@ typedef unsigned char bool;
   *  SFrameBSInfo info;
   *  memset (&info, 0, sizeof (SFrameBSInfo));
   *  SSourcePicture pic;
-  *  memset (&pic, 0, sizeof (SsourcePicture));
+  *  memset (&pic, 0, sizeof (SSourcePicture));
   *  pic.iPicWidth = width;
   *  pic.iPicHeight = height;
   *  pic.iColorFormat = videoFormatI420;
@@ -238,8 +241,8 @@ typedef unsigned char bool;
   *  param.iTargetBitrate = 5000000;
   *  param.bEnableDenoise = denoise;
   *  param.iSpatialLayerNum = layers;
-  *  //SM_DYN_SLICE don't support multi-thread now
-  *  if (sliceMode != SM_SINGLE_SLICE && sliceMode != SM_DYN_SLICE)
+  *  //SM_SIZELIMITED_SLICE with multi-thread is still under testing
+  *  if (sliceMode != SM_SINGLE_SLICE && sliceMode != SM_SIZELIMITED_SLICE)
   *      param.iMultipleThreadIdc = 2;
   *
   *  for (int i = 0; i < param.iSpatialLayerNum; i++) {
@@ -248,9 +251,9 @@ typedef unsigned char bool;
   *      param.sSpatialLayers[i].fFrameRate = frameRate;
   *      param.sSpatialLayers[i].iSpatialBitrate = param.iTargetBitrate;
   *
-  *      param.sSpatialLayers[i].sSliceCfg.uiSliceMode = sliceMode;
-  *      if (sliceMode == SM_DYN_SLICE) {
-  *          param.sSpatialLayers[i].sSliceCfg.sSliceArgument.uiSliceSizeConstraint = 600;
+  *      param.sSpatialLayers[i].sSliceArgument.uiSliceMode = sliceMode;
+  *      if (sliceMode == SM_SIZELIMITED_SLICE) {
+  *          param.sSpatialLayers[i].sSliceArgument.uiSliceSizeConstraint = 600;
   *          param.uiMaxNalSize = 1500;
   *      }
   *  }
