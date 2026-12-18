@@ -881,6 +881,9 @@ int ProcessEncoding (ISVCEncoder* pPtrEnc, int argc, char** argv, bool bConfigFi
       string filename_layer;
       string add_info[4] = {"_layer0", "_layer1", "_layer2", "_layer3"};
       string::size_type found = fs.strBsFile.find_last_of ('.');
+      string::size_type slash = fs.strBsFile.find_last_of ("/\\");
+      if (found == string::npos || (slash != string::npos && found < slash))
+        found = fs.strBsFile.length(); // no extension, append the layer suffix
       for (int i = 0; i < sSvcParam.iSpatialLayerNum; ++i) {
         filename_layer = fs.strBsFile.insert (found, add_info[i]);
         pFpBs[i] = fopen (filename_layer.c_str(), "wb");
