@@ -204,7 +204,10 @@ int ParseLayerConfig (CReadConfig& cRdLayerCfg, const int iLayer, SEncParamExt& 
       } else if (strTag[0].compare (0, kiSize, str_) == 0) {
         const char* kpString = strTag[0].c_str();
         int uiSliceIdx = atoi (&kpString[kiSize]);
-        assert (uiSliceIdx < MAX_SLICES_NUM);
+        if (uiSliceIdx < 0 || uiSliceIdx >= MAX_SLICES_NUM) {
+          fprintf (stderr, "Invalid slice index(%d) in %s, should be in [0, %d].\n", uiSliceIdx, kpString, MAX_SLICES_NUM - 1);
+          return -1;
+        }
         sLayerCtx.sSliceArgument.uiSliceMbNum[uiSliceIdx] = atoi (strTag[1].c_str());
       }
     }
