@@ -63,6 +63,11 @@ SPicture* AllocPicture (CMemoryAlign* pMa, const int32_t kiWidth , const int32_t
 
   WELS_VERIFY_RETURN_IF (NULL, NULL == pPic);
 
+  // plane sizes and offsets below are 32 bit: refuse a picture whose buffer would overflow them
+  const int64_t kiMaxLumaWidth  = WELS_ALIGN (static_cast<int64_t> (kiWidth), MB_WIDTH_LUMA) + (PADDING_LENGTH << 1) + 31;
+  const int64_t kiMaxLumaHeight = WELS_ALIGN (static_cast<int64_t> (kiHeight), MB_HEIGHT_LUMA) + (PADDING_LENGTH << 1);
+  WELS_VERIFY_RETURN_PROC_IF (NULL, kiMaxLumaWidth * kiMaxLumaHeight > INT32_MAX / 3 * 2, FreePicture (pMa, &pPic));
+
   iPicWidth         = WELS_ALIGN (kiWidth, MB_WIDTH_LUMA) + (PADDING_LENGTH << 1);  // with width of horizon
   iPicHeight        = WELS_ALIGN (kiHeight, MB_HEIGHT_LUMA) + (PADDING_LENGTH << 1);        // with height of vertical
   iPicChromaWidth   = iPicWidth >> 1;

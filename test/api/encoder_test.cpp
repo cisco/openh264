@@ -735,6 +735,38 @@ TEST_F(EncoderInitTest, SourceLargerThanMaxMbsPerFrame) {
   WelsDestroyDecoder(decoder);
 }
 
+// A source size whose picture buffer size does not fit in 32 bits must be
+// refused instead of being allocated with a wrapped size.
+TEST_F(EncoderInitTest, SourcePictureSizeOverflowsInt32) {
+  SEncParamExt param;
+  encoder_->GetDefaultParams(&param);
+  param.iUsageType = CAMERA_VIDEO_REAL_TIME;
+  param.iPicWidth = 16;
+  param.iPicHeight = 16;
+  param.fMaxFrameRate = 30.0f;
+  param.iSpatialLayerNum = 1;
+  param.iRCMode = RC_OFF_MODE;
+  param.sSpatialLayers[0].iVideoWidth = param.iPicWidth;
+  param.sSpatialLayers[0].iVideoHeight = param.iPicHeight;
+  param.sSpatialLayers[0].fFrameRate = param.fMaxFrameRate;
+  ASSERT_EQ(0, encoder_->InitializeExt(&param));
+
+  // The frame is refused before any sample is read, so a small buffer is enough.
+  uint8_t data[96] = {0};
+  SSourcePicture pic;
+  memset(&pic, 0, sizeof(SSourcePicture));
+  pic.iPicWidth = 67108865;
+  pic.iPicHeight = 64;
+  pic.iColorFormat = videoFormatI420;
+  pic.iStride[0] = pic.iPicWidth;
+  pic.iStride[1] = pic.iStride[2] = pic.iPicWidth >> 1;
+  pic.pData[0] = pic.pData[1] = pic.pData[2] = data;
+
+  SFrameBSInfo info;
+  memset(&info, 0, sizeof(SFrameBSInfo));
+  EXPECT_NE(0, encoder_->EncodeFrame(&pic, &info));
+}
+
 // SSourcePicture.bPsnrY/U/V asks for the PSNR of a single frame and the result
 // is handed back in SLayerBSInfo.rPsnr. 176 is not a multiple of 32, so the
 // luma plane covers both the vectorized part of WelsCalcPsnr and the columns
