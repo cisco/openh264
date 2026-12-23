@@ -706,6 +706,20 @@ TEST (DecoderBitStreamBoundsTest, DecInitBitsHandlesShortSeedBytesSafely) {
   EXPECT_EQ (ERR_INFO_READ_OVERFLOW, BsGetBits (&sBs, 16, &uiCode));
 }
 
+TEST (DecoderBitStreamBoundsTest, DecInitBitsRejectsOverflowingSize) {
+  uint8_t uiBuf[8] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
+  SBitStringAux sBs;
+  memset (&sBs, 0, sizeof (sBs));
+
+  // (kiSize + 7) must not overflow int32_t, and non-positive sizes are invalid.
+  EXPECT_EQ (ERR_INFO_INVALID_ACCESS, DecInitBits (&sBs, uiBuf, INT_MAX));
+  EXPECT_EQ (ERR_INFO_INVALID_ACCESS, DecInitBits (&sBs, uiBuf, INT_MAX - 6));
+  EXPECT_EQ (ERR_INFO_INVALID_ACCESS, DecInitBits (&sBs, uiBuf, 0));
+  EXPECT_EQ (ERR_INFO_INVALID_ACCESS, DecInitBits (&sBs, uiBuf, -16));
+  EXPECT_EQ (ERR_INFO_INVALID_ACCESS, DecInitBits (NULL, uiBuf, 64));
+  EXPECT_EQ (ERR_NONE, DecInitBits (&sBs, uiBuf, 64));
+}
+
 TEST (DecoderBitStreamBoundsTest, BsGetBitsStopsOnTwoByteOverread) {
   uint8_t uiBuf[6] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
   SBitStringAux sBs;
