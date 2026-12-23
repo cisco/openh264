@@ -83,11 +83,14 @@ int32_t InitReadBits (PBitStringAux pBitString, intX_t iEndOffset) {
  * \return  0: success, other: fail
  */
 int32_t DecInitBits (PBitStringAux pBitString, const uint8_t* kpBuf, const int32_t kiSize) {
-  const int32_t kiSizeBuf = (kiSize + 7) >> 3;
   uint8_t* pTmp = (uint8_t*)kpBuf;
 
-  if (NULL == pTmp)
+  // Reject sizes for which (kiSize + 7) would overflow int32_t, as well as
+  // non-positive sizes, before deriving the buffer end pointer from them.
+  if (NULL == pBitString || NULL == pTmp || kiSize <= 0 || kiSize > INT_MAX - 7)
     return ERR_INFO_INVALID_ACCESS;
+
+  const int32_t kiSizeBuf = (kiSize + 7) >> 3;
 
   pBitString->pStartBuf = pTmp;             // buffer to start position
   pBitString->pEndBuf   = pTmp + kiSizeBuf; // buffer + length
