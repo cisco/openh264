@@ -1,6 +1,8 @@
 #include <gtest/gtest.h>
 #include <math.h>
 #include <string.h>
+#include <sstream>
+#include <string>
 #include "cpu.h"
 #include "cpu_core.h"
 #include "IWelsVP.h"
@@ -79,4 +81,71 @@ TEST (ScrollDetectionTest, TestScroll) {
     delete []pSrc;
     delete []pRef;
   }
+}
+
+// Counts all colors and changes of the line.
+static int32_t CheckLineReference (const uint8_t* pData, int32_t iWidth) {
+  bool bSeen[256] = {false};
+  int32_t iColors = 0, iChanges = 0;
+  for (int32_t i = 0; i < iWidth; i++) {
+    if (!bSeen[pData[i]]) {
+      bSeen[pData[i]] = true;
+      iColors++;
+    }
+    if (i > 0 && pData[i] != pData[i - 1])
+      iChanges++;
+  }
+  if (iColors <= 1)
+    return 0;
+  if (iColors <= 3)
+    return iChanges > 3;
+  return 1;
+}
+
+// The line as "color x length" for each run, to tell which one failed.
+static std::string RunsOfLine (const uint8_t* pData, int32_t iWidth) {
+  std::ostringstream sRuns;
+  for (int32_t i = 0; i < iWidth;) {
+    int32_t iFrom = i;
+    while (i < iWidth && pData[i] == pData[iFrom])
+      i++;
+    sRuns << (int32_t)pData[iFrom] << "x" << (i - iFrom) << " ";
+  }
+  return sRuns.str();
+}
+
+TEST (ScrollDetectionTest, CheckLineOfNoWidth) {
+  // A picture about eight times taller than wide gives regions of no width, or less. This checks the answer; only a
+  // sanitizer sees whether the function reads on past the line.
+  uint8_t uiLine[2] = {1, 2};
+  for (int32_t iWidth = -5; iWidth <= 1; iWidth++)
+    EXPECT_EQ (CheckLineReference (uiLine, iWidth), CheckLine (uiLine, iWidth)) << "width " << iWidth;
+}
+
+TEST (ScrollDetectionTest, CheckLine) {
+  uint8_t uiLine[640];
+  int32_t iQualified = 0;
+  const int32_t kiCases = 20000;
+  for (int32_t iCase = 0; iCase < kiCases; iCase++) {
+    const int32_t kiWidth = 1 + rand() % 640;
+    const int32_t kiColors = 1 + rand() % 6;
+    const int32_t kiLongestRun = 1 + rand() % 300;
+    uint8_t uiColors[6];
+    for (int32_t i = 0; i < 6; i++)
+      uiColors[i] = rand() % 256;
+    for (int32_t iFrom = 0; iFrom < kiWidth;) {
+      int32_t iRun = 1 + rand() % kiLongestRun;
+      if (iRun > kiWidth - iFrom)
+        iRun = kiWidth - iFrom;
+      memset (uiLine + iFrom, uiColors[rand() % kiColors], iRun);
+      iFrom += iRun;
+    }
+    const int32_t kiExpected = CheckLineReference (uiLine, kiWidth);
+    ASSERT_EQ (kiExpected, CheckLine (uiLine, kiWidth)) << "case " << iCase << ", width " << kiWidth << ", runs "
+        << RunsOfLine (uiLine, kiWidth);
+    iQualified += kiExpected;
+  }
+  // Both answers are among the cases.
+  EXPECT_GT (iQualified, kiCases / 20);
+  EXPECT_LT (iQualified, kiCases - kiCases / 20);
 }
