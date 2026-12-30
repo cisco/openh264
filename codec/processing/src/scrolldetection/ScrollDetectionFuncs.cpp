@@ -36,35 +36,37 @@
 
 WELSVP_NAMESPACE_BEGIN
 
+/*
+ * check whether a line can be told from others: it has four colors or more, or two or three which change more than
+ * three times
+ * return: 1 if so, otherwise 0
+ */
 int32_t CheckLine (uint8_t* pData, int32_t iWidth) {
-  int32_t iQualified = 0;
-  int32_t iColorMap[8] = {0};
-  int32_t iChangedTimes = 0;
-  int32_t iColorCounts = 0;
+  if (iWidth < 2) // the regions of a narrow picture may have no width or less, and the length below is unsigned
+    return 0;
 
-  RECORD_COLOR (pData[0], iColorMap);
+  uint8_t uiColors[3] = {pData[0]};
+  int32_t iColorCounts = 1;
+  int32_t iChangedTimes = 0;
+
+  if (0 == WelsMemcmp (pData, pData + 1, iWidth - 1)) // one color, as most lines of a desktop are
+    return 0;
 
   for (int32_t i = 1; i < iWidth; i++) {
-    RECORD_COLOR (pData[i], iColorMap);
-    iChangedTimes += (pData[i] != pData[i - 1]);
-  }
-  for (int32_t i = 0; i < 8; i++)
-    for (int32_t j = 0; j < 32; j++)
-      iColorCounts += ((iColorMap[i] >> j) & 1);
+    if (pData[i] == pData[i - 1])
+      continue;
+    iChangedTimes++;
 
-  switch (iColorCounts) {
-  case 1:
-    iQualified = 0;
-    break;
-  case 2:
-  case 3:
-    iQualified = (iChangedTimes > 3);
-    break;
-  default:
-    iQualified = 1;
-    break;
+    int32_t iIdx = 0;
+    while (iIdx < iColorCounts && uiColors[iIdx] != pData[i])
+      iIdx++;
+    if (iIdx < iColorCounts)
+      continue;
+    if (iColorCounts == 3) // the fourth color, what follows doesn't matter
+      return 1;
+    uiColors[iColorCounts++] = pData[i];
   }
-  return iQualified;
+  return iChangedTimes > 3;
 }
 
 int32_t SelectTestLine (uint8_t* pY, int32_t iWidth, int32_t iHeight, int32_t iPicHeight,
